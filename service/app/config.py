@@ -1077,6 +1077,9 @@ class Settings(BaseSettings):
 
     openai_api_key: str = setting("", form=True, pull=True, withheld=True, secret=True)
     openai_model: str = setting("gpt-6-luna", form=True, pull=True)
+    # Any OpenAI-compatible endpoint (a LiteLLM proxy, a local server). Set in
+    # .env only; empty means OpenAI itself.
+    openai_base_url: str = setting("")
 
     anthropic_api_key: str = setting("", form=True, pull=True, withheld=True, secret=True)
     anthropic_model: str = setting("claude-opus-4-8", form=True, pull=True)
