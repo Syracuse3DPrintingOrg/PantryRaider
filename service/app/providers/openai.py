@@ -194,12 +194,17 @@ class OpenAIProvider(SpareKeysMixin, LiveModelMixin, VisionProvider):
         return parse_json_response(raw).get("suggestions", [])
 
     async def health_check(self) -> bool:
+        headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
             async with httpx.AsyncClient(timeout=6.0) as client:
-                r = await client.get(
-                    f"{self.base_url}/models/{self.model}",
-                    headers={"Authorization": f"Bearer {self.api_key}"},
-                )
-                return r.status_code == 200
+                r = await client.get(f"{self.base_url}/models/{self.model}", headers=headers)
+                if r.status_code == 200:
+                    return True
+                # Some OpenAI-compatible servers (a LiteLLM proxy with a
+                # virtual key, for one) refuse the single-model lookup but
+                # list the models the key may use.
+                r = await client.get(f"{self.base_url}/models", headers=headers)
+                return r.status_code == 200 and any(
+                    m.get("id") == self.model for m in r.json().get("data", []))
         except Exception:
             return False

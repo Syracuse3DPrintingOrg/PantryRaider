@@ -51,6 +51,9 @@ def reset_providers() -> None:
 # The compose service address the ollama_base_url setting ships with.
 _DEFAULT_OLLAMA_URL = "http://ollama:11434"
 
+# Where the OpenAI provider goes when openai_base_url is empty.
+_DEFAULT_OPENAI_URL = "https://api.openai.com/v1"
+
 
 def ollama_base_url() -> str:
     """The Ollama address to call.
@@ -87,6 +90,7 @@ def _build_provider(name: str, model: str | None = None) -> VisionProvider:
         if not settings.openai_api_key:
             raise RuntimeError("OPENAI_API_KEY is not set")
         return OpenAIProvider(settings.openai_api_key, model or settings.openai_model,
+                              base_url=settings.openai_base_url or _DEFAULT_OPENAI_URL,
                               extra_keys=settings._extra_keys("openai"))
 
     if name == "anthropic":

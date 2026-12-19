@@ -48,6 +48,7 @@ enrichment, and cook suggestions. All are pulled by a satellite from the server.
 | `ollama_model` | | Editable | Editable | Inherited (read-only) |
 | `openai_api_key` | Secret | Editable | Editable | Inherited (read-only) |
 | `openai_model` | | Editable | Editable | Inherited (read-only) |
+| `openai_base_url` | | Device-local | Device-local | Device-local |
 | `anthropic_api_key` | Secret | Editable | Editable | Inherited (read-only) |
 | `anthropic_model` | | Editable | Editable | Inherited (read-only) |
 | `ai_extra_keys` | Secret | Editable | Editable | Device-local |
