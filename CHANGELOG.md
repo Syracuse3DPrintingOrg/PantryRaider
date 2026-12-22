@@ -40,6 +40,7 @@ All notable changes to Pantry Raider are recorded here. The format is based on
 - **A simpler sign-in page.** Your password, and a passkey when you have one, come first. Sign in with Forager and Sign in with Google are under Other ways to sign in. People who used the kitchen before this update see a short note about what changed, once.
 - **Signing in to another app on the same server no longer signs you out of Pantry Raider.** The sign-in cookie now has its own name. Browsers that are signed in now move to it on their next visit.
 - **New compose files bring Ollama 0.40.10, Beszel 0.21.1 and Watchtower 1.23.2.** These are bug-fix and small feature releases. An install you already have keeps the versions in its compose file until you download the new one. Keep the Beszel hub and agent on the same tag.
+- **The model picker no longer offers GPT-4o mini or GPT-4.1 mini.** OpenAI shuts both down on January 14, 2027. An install that already uses one keeps it until that day, then moves to gpt-6-luna on its own.
 
 ### Fixed
 - **Status icons no longer cover Exit in cook mode.** On a tablet the icons in the top corner could sit over cook mode's Exit and catch the tap, and on a kitchen display they were hidden behind cook mode for the whole cook. While cook mode is open they now sit in its top bar, beside Exit, and go back to their usual place when you leave it. On a narrow tablet such as a ThinkSmart View, two icons no longer push a page's Exit off the edge of the screen, and the icons no longer pop in again every few seconds.
@@ -78,6 +79,9 @@ All notable changes to Pantry Raider are recorded here. The format is based on
 - **Setup finishes on a device whose account is not user 1000.** First-boot setup stopped partway through on a machine with no account at user id 1000. It now skips the steps that need that account, as it already meant to, and finishes the rest.
 - **Home Assistant can no longer send the kitchen screen somewhere it gets stuck.** Asking the screen to go to an address that is not a Pantry Raider page, such as "expiring" or "review", opened a page of raw data or an error with no way off it, and the screen stayed there until it was restarted. Only real pages are accepted now, and anything else is refused with a message saying so. A page's plain name still works: "expiring" opens the Expiring page and "review" opens Review. If a kitchen screen does land on a page like that, it goes back home after a minute without a touch.
 - **Screen readers can name every field in Add a printer.** The printer type and port fields in Settings, Printing now have names a screen reader can say.
+
+### Security
+- **Security updates for bundled libraries.** The libraries that read PDFs and web pages, and one used for sign-in tokens, move to releases that fix recently published flaws.
 
 ## [0.21.132] - 2026-10-24
 
