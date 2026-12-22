@@ -16,7 +16,7 @@ from . import durable as _durable
 
 # Single source of truth for the app version (shown in the UI, used by the
 # update checker, and reported by FastAPI). Bump on each tagged release.
-APP_VERSION = "0.21.176"
+APP_VERSION = "0.21.177"
 
 # Single source of truth for the product's display name. The internal runtime
 # identifiers (systemd units, install paths, the foodassistant_streamdeck
@@ -408,8 +408,6 @@ AI_MODELS = {
         {"id": "gpt-6-luna",   "note": "Fast, cheap, multimodal. Good default."},
         {"id": "gpt-6.1-sol",  "note": "Higher accuracy for a moderate price."},
         {"id": "gpt-6-astra",  "note": "Most capable for hard images; costs much more."},
-        {"id": "gpt-4o-mini",  "note": "Retiring January 14, 2027. Switches to gpt-6-luna after that."},
-        {"id": "gpt-4.1-mini", "note": "Retiring January 14, 2027. Switches to gpt-6-luna after that."},
     ],
     "anthropic": [
         {"id": "claude-haiku-5-5",   "note": "Fast, cheap, vision-capable. Good default."},

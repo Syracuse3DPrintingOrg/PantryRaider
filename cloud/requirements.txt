@@ -61,7 +61,7 @@ cryptography==50.0.2
 # required: it carries the FlateDecode and LZWDecode fixes for the crafted
 # PDFs that could exhaust memory in 5.x, and this parses stranger-supplied
 # files. The API used here (PdfReader, .pages, .extract_text) is unchanged.
-pypdf==6.21.2
+pypdf==6.21.4
 
 # Re-encoding uploaded recipe photos (app/recipe_images.py) so camera
 # metadata, GPS position included, never reaches a public page. The same pin
