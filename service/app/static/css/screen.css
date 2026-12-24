@@ -25,9 +25,9 @@ h1, h2 { margin: 0; font-weight: 700; }
 }
 .sc-tab {
   display: block; padding: 0 22px; height: 48px; line-height: 48px; margin-right: 8px;
-  border-radius: 10px; font-size: 20px; font-weight: 600; color: #aab2bd;
+  border-radius: 4px; font-size: 20px; font-weight: 600; color: #aab2bd;
 }
-.sc-tab.on { background: #F2006E; color: #fff; }
+.sc-tab.on { background: #d80062; color: #fff; }
 .sc-clock { margin-left: auto; font-size: 24px; font-weight: 600; color: #cfd5dc; white-space: nowrap; }
 /* The page's own way out, at the right end of the bar (cook mode has the same). */
 .sc-exit {
@@ -44,7 +44,7 @@ h1, h2 { margin: 0; font-weight: 700; }
   padding: 8px 12px 0 12px; background: #191c21; border-bottom: 1px solid #2c313a;
 }
 .sc-chip {
-  display: inline-block; margin: 0 10px 8px 0; padding: 8px 16px; border-radius: 999px;
+  display: inline-block; margin: 0 10px 8px 0; padding: 8px 16px; border-radius: 4px;
   background: #262b33; font-size: 20px; font-weight: 600; white-space: nowrap;
 }
 .sc-chip b { font-variant-numeric: tabular-nums; margin-left: 8px; color: #fff; }
@@ -58,7 +58,7 @@ body.has-strip .sc-main { top: 122px; }
 
 .sc-btn {
   display: inline-block; min-width: 96px; height: 60px; padding: 0 20px; margin: 0;
-  border: 0; border-radius: 12px; background: #2f3640; color: #fff;
+  border: 0; border-radius: 4px; background: #2f3640; color: #fff;
   font-size: 20px; font-weight: 600; font-family: inherit;
 }
 .sc-btn:active { background: #46505e; }
@@ -76,7 +76,7 @@ body.has-strip .sc-main { top: 122px; }
 .sc-timer {
   display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center;
   -webkit-flex-wrap: wrap; flex-wrap: wrap;
-  background: #1f232a; border-radius: 16px; padding: 16px 20px; margin-bottom: 14px;
+  background: #1f232a; border-radius: 6px; padding: 16px 20px; margin-bottom: 14px;
   border-left: 8px solid #F2006E;
 }
 .sc-timer.ringing { background: #b71c1c; border-left-color: #fff; }
@@ -94,7 +94,7 @@ body.has-strip .sc-main { top: 122px; }
 .sc-bigclock { font-size: 120px; font-weight: 700; line-height: 1.1; margin-top: 12px; }
 .sc-date { font-size: 26px; color: #aab2bd; margin-bottom: 24px; }
 .sc-card {
-  display: block; text-align: left; background: #1f232a; border-radius: 16px;
+  display: block; text-align: left; background: #1f232a; border-radius: 6px;
   padding: 18px 22px; margin: 0 auto 16px auto; max-width: 900px; border-left: 8px solid #F2006E;
 }
 .sc-card-kicker { display: block; font-size: 16px; color: #8b95a1; text-transform: uppercase; letter-spacing: 1px; }
@@ -118,7 +118,7 @@ body.has-strip .sc-main { top: 122px; }
   -webkit-flex-direction: row-reverse; flex-direction: row-reverse;
 }
 .sc-col h2 {
-  font-size: 16px; text-transform: uppercase; letter-spacing: 1px; color: #F2006E; margin-bottom: 8px;
+  font-size: 16px; text-transform: uppercase; letter-spacing: 1px; color: #ff4d97; margin-bottom: 8px;
 }
 .sc-ingredients { -webkit-flex: 0 0 34%; flex: 0 0 34%; margin-right: 24px; box-sizing: border-box; }
 .sc-steps { -webkit-flex: 1 1 0; flex: 1 1 0; min-width: 0; }
@@ -126,7 +126,7 @@ body.has-strip .sc-main { top: 122px; }
 .sc-ingredients li {
   padding: 10px 12px; border-bottom: 1px solid #262b33; font-size: 22px;
 }
-.sc-ingredients li.done { color: #6b7480; text-decoration: line-through; }
+.sc-ingredients li.done { color: #8b95a1; text-decoration: line-through; }
 .sc-ingredients li.sc-section {
   border-bottom: 0; padding: 14px 12px 4px 12px; font-size: 16px; font-weight: 700;
   color: #aab2bd; text-transform: uppercase; letter-spacing: 1px;
@@ -135,7 +135,7 @@ body.has-strip .sc-main { top: 122px; }
 .sc-steps ol { list-style: none; margin: 0; padding: 0; counter-reset: step; }
 .sc-steps li {
   position: relative; padding: 14px 14px 14px 62px; margin-bottom: 10px;
-  background: #1f232a; border-radius: 14px; font-size: 24px; line-height: 1.4;
+  background: #1f232a; border-radius: 6px; font-size: 24px; line-height: 1.4;
   border: 2px solid transparent;
 }
 .sc-steps li:before {
@@ -158,8 +158,8 @@ body.has-strip .sc-main { top: 122px; }
 .sc-btn.sc-tbtn:active { background: #4a1530; }
 .sc-tbtn-main { display: block; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sc-tbtn-sub { display: block; margin-top: 2px; font-size: 16px; font-weight: 600; color: #f7b3d2; }
-.sc-btn.sc-tbtn-running { background: #F2006E; }
-.sc-btn.sc-tbtn-running .sc-tbtn-sub { color: #ffe3ef; }
+.sc-btn.sc-tbtn-running { background: #d80062; }
+.sc-btn.sc-tbtn-running .sc-tbtn-sub { color: #fff; }
 .sc-btn.sc-tbtn-ringing { background: #c62828; border-color: #fff; }
 .sc-btn.sc-tbtn-ringing .sc-tbtn-sub { color: #fff; }
 .sc-btn.sc-tbtn-done { border-color: #2ea043; }
@@ -179,7 +179,7 @@ body.has-strip .sc-main { top: 122px; }
 .sc-stepnav .sc-btn { height: 68px; font-size: 24px; }
 #sc-step-back { width: 30%; max-width: 260px; }
 #sc-step-next { -webkit-flex: 1 1 0; flex: 1 1 0; }
-.sc-btn-primary { background: #F2006E; }
+.sc-btn-primary { background: #d80062; }
 .sc-btn-primary:active { background: #c4005a; }
 .sc-btn[disabled] { opacity: .4; }
 .sc-stepnav-where { padding: 0 16px; font-size: 20px; font-weight: 600; color: #cfd5dc; white-space: nowrap; }
@@ -200,7 +200,7 @@ body.has-stepnav .sc-main { bottom: 88px; }
 
 .sc-toasts { position: fixed; top: 72px; right: 12px; z-index: 2050; max-width: 80%; }
 .sc-toast {
-  background: #262b33; border-left: 6px solid #14b8c4; border-radius: 10px;
+  background: #262b33; border-left: 6px solid #14b8c4; border-radius: 6px;
   padding: 12px 16px; margin-bottom: 10px; font-size: 20px; box-shadow: 0 6px 16px rgba(0,0,0,.5);
 }
 .sc-toast.success { border-left-color: #2ea043; }

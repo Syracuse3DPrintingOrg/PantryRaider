@@ -376,3 +376,22 @@ def test_a_connection_that_refuses_pragmas_still_works(monkeypatch):
             raise sqlite3.OperationalError("unable to open database file")
 
     database._sqlite_pragmas(_Conn(), None)  # must not raise
+
+
+def test_the_api_reference_page_needs_no_script_and_no_other_site(client_factory):
+    """The page is drawn from the app's own routes: nothing from a CDN, no
+    script for the Content-Security-Policy to refuse, so it shows on a
+    kitchen with no internet (FoodAssistant-ts2r6.7)."""
+    r = client_factory().get("/docs")
+    assert r.status_code == 200
+    page = r.text
+    assert "<script" not in page and "http://" not in page and "https://" not in page
+    assert "<code>/expiring/summary</code>" in page
+    assert "<code>GET</code>" in page and "openapi.json" in page
+    # Browser pages are left out, as they are from the OpenAPI description.
+    assert "<code>/ui/login</code>" not in page
+
+
+def test_redoc_leads_to_the_same_page(client_factory):
+    r = client_factory().get("/redoc", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "docs"

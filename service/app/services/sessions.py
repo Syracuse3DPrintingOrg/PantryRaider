@@ -24,6 +24,7 @@ never refused, so nobody is signed out by this file going missing.
 from __future__ import annotations
 
 import hashlib
+import logging
 import json
 import secrets
 import threading
@@ -85,13 +86,28 @@ def _save() -> None:
     _state["dirty_at"] = None
     try:
         _writer.write(_path(), json.dumps(doc).encode("utf-8"), _written)
-    except OSError:
-        pass
+    except OSError as exc:
+        _warn_unsaved(exc)
 
 
 def _written(mtime) -> None:
     if mtime is not None:
         _state["mtime"] = mtime
+        _state["warned"] = False
+    else:
+        _warn_unsaved(None)
+
+
+def _warn_unsaved(exc) -> None:
+    """Say once that the list could not be written. Until it can, a sign-out
+    of another browser holds only until this app restarts."""
+    if _state.get("warned"):
+        return
+    _state["warned"] = True
+    logging.getLogger(__name__).warning(
+        "The signed-in list could not be saved to %s%s. Sessions signed out "
+        "from here stay signed out only until the app restarts.",
+        _path(), f" ({exc})" if exc else "")
 
 
 def _prune(doc: dict, now: float) -> None:

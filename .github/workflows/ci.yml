@@ -13,14 +13,14 @@ jobs:
   lint-and-test:
     runs-on: ubuntu-latest
     # Every interpreter the app meets, with the pinned service/requirements.txt:
-    # 3.12 is what the shipped image runs, 3.11 is what a Debian bookworm box
+    # 3.15 is what the shipped image runs, 3.11 is what a Debian bookworm box
     # installs, and 3.13 is what a Trixie satellite or host agent runs. This is
     # the only job that exercises the real dependency set. tests.yml
     # deliberately covers something else (the minimal import-time floor).
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.13", "3.15"]
     # The app creates its data dir at import time (database.py). The default
     # /app/data is not writable on the runner, so point it at a writable path.
     env:

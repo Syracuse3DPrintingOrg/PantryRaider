@@ -339,3 +339,30 @@ def test_start_endpoint_creates_timer_from_suggestion(monkeypatch, tmp_path):
         # And it really lives in the shared registry.
         assert any(t["id"] == timer["id"] for t in timers.list_timers())
     timers.clear_all()
+
+
+# --- fractions --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("step,seconds", [
+    ("Rest the dough for 1/2 hour", [1800]),
+    ("Simmer 1 1/2 hours", [5400]),
+    ("Chill 3/4 hr", [2700]),
+    ("Bake 1 1/2 to 2 hours", [7200]),
+    ("Proof for 1/0 hour", []),
+])
+def test_fractions_are_read_whole(step, seconds):
+    assert _seconds(step) == seconds
+
+
+def test_a_decimal_comma_is_not_read_as_its_last_digits():
+    """"1,5 hours" is not a form the parser reads, and it must not become a
+    five hour timer by matching from the middle of the number."""
+    assert _seconds("Leave for 1,5 hours") == []
+
+
+def test_a_long_run_of_digits_is_handled_quickly():
+    import time
+    started = time.perf_counter()
+    recipe_timers.parse_step_durations("9" * 20000 + " then " + "1 " * 5000)
+    assert time.perf_counter() - started < 2.0

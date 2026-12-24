@@ -60,3 +60,20 @@ def test_client_header_is_printable_and_short(daemon_mod):
     value = _headers(daemon_mod, "")["X-PR-Client"]
     assert len(value) <= 64
     assert all(0x20 < ord(c) < 0x7f for c in value)
+
+
+def test_the_discovered_list_forgets_devices_it_no_longer_hears(daemon_mod):
+    found = {"old": {"id": "old", "ts": 1000.0}, "new": {"id": "new", "ts": 1100.0}}
+    daemon_mod.prune_discovered(found, now=1000.0 + daemon_mod._DISCOVERED_TTL + 1)
+    assert list(found) == ["new"]
+
+
+def test_the_discovered_list_has_a_ceiling(daemon_mod):
+    """Any transmitter in range is listed, and an address can be made up, so
+    the list cannot be allowed to grow with every address heard."""
+    holder = types.SimpleNamespace(discovered={})
+    for n in range(daemon_mod._DISCOVERED_MAX * 4):
+        daemon_mod.Daemon._mark_discovered(holder, f"aa:bb:{n:08x}", "", "", -60)
+    assert len(holder.discovered) <= daemon_mod._DISCOVERED_MAX
+    # The ones heard most recently are the ones kept.
+    assert f"aa:bb:{daemon_mod._DISCOVERED_MAX * 4 - 1:08x}" in holder.discovered

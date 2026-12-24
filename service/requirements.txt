@@ -3,7 +3,7 @@
 # pin and the lock has to be regenerated in the same commit (README:
 # Dependencies); tests/test_requirements_lock.py fails the build otherwise.
 #
-# The image runs Python 3.12, but Pi Remote satellites pip-install this file
+# The image runs Python 3.15, but Pi Remote satellites pip-install this file
 # into the host's own Python, which is 3.10 on Ubuntu 22.04. A pin whose release
 # needs Python 3.11 therefore comes as a pair: the current release for 3.11 and
 # newer (the one the lock carries), and the last release that still installs on
@@ -16,22 +16,24 @@
 # worker for seconds of CPU), and it carries the URL and form-limit security
 # fixes. Pi Remote satellites pip-install this file rather than the lock, so the
 # pin has to live here to reach them.
-fastapi==0.162.0
-starlette==1.9.0; python_version >= '3.11'
+fastapi==0.168.3; python_version >= '3.11'
+fastapi==0.162.5; python_version < '3.11'
+starlette==1.11.1; python_version >= '3.11'
 starlette==1.7.0; python_version < '3.11'
-uvicorn[standard]==0.54.0
+uvicorn[standard]==0.58.0; python_version >= '3.11'
+uvicorn[standard]==0.54.0; python_version < '3.11'
 
 # Database ORM for SQLite inventory (required)
-sqlalchemy==2.1.6; python_version >= '3.11'
-sqlalchemy==2.0.57; python_version < '3.11'
+sqlalchemy==2.1.10; python_version >= '3.11'
+sqlalchemy==2.0.59; python_version < '3.11'
 
 # Data validation and settings management (required)
-pydantic==2.14.1
-pydantic-settings==2.16.1; python_version >= '3.11'
+pydantic==2.14.4
+pydantic-settings==2.16.4; python_version >= '3.11'
 pydantic-settings==2.15.0; python_version < '3.11'
 
 # Async HTTP client - used for Grocy, Mealie, and cloud provider APIs (required)
-httpx==0.28.1
+httpx==0.29.0
 
 # Form and file upload parsing for photo analysis endpoints (required).
 # 0.0.31 or newer: every photo, receipt, and import upload route in this app
@@ -40,19 +42,21 @@ httpx==0.28.1
 # preamble/epilogue, arbitrary file write, Content-Disposition and querystring
 # parameter smuggling, and a negative Content-Length that buffers the whole
 # body in memory).
-python-multipart==0.0.32
+python-multipart==0.0.37; python_version >= '3.11'
+python-multipart==0.0.32; python_version < '3.11'
 
 # Passkey sign-in (required): checks the browser's WebAuthn answers (the
 # signature, the challenge, the site name) for services/passkeys.py. It pulls
 # in cbor2 and pyOpenSSL beside cryptography, which is already here.
-webauthn==2.8.0
+webauthn==3.0.1
 
 # HTML templating engine for the web UI (required)
 jinja2==3.1.6
 
 # AI vision providers (optional - install whichever providers you use)
-google-genai==2.33.0         # Gemini vision/enrichment provider
-anthropic==2.3.0             # Anthropic Claude vision/enrichment provider
+google-genai==3.9.0; python_version >= '3.11'   # Gemini vision/enrichment provider
+google-genai==2.33.0; python_version < '3.11'
+anthropic==2.23.0            # Anthropic Claude vision/enrichment provider
 # OpenAI is accessed via httpx directly - no SDK needed
 
 # Image resizing before sending to AI providers (required for photo analysis),
@@ -68,35 +72,40 @@ Pillow==12.3.0; python_version < '3.11'
 # PDF text extraction for the "Import from PDF" recipe upload. Pure Python (no
 # poppler or other system deps); the recipe's text is handed to the same LLM
 # extractor the URL import fallback uses.
-pypdf==6.21.2
+pypdf==7.4.0
 
 # Renders a scanned / image-only PDF's pages to images so the vision AI can read
 # them (the "Import from PDF" fallback). Its wheels bundle the PDFium engine and
 # ship for both amd64 and arm64 (manylinux2014 x86_64 + aarch64, plus armv7l),
 # so there is still no poppler or other system binary to install in the image.
-pypdfium2==5.14.0
+pypdfium2==5.15.2
 
 # Structured-data recipe scraping for the "From URL" import (the same library
 # Mealie wraps, now run in-process for the native recipe store). Pure Python;
 # pages the scraper cannot read fall back to the existing LLM extraction.
+# 15.14.0 needs Python 3.11.5, and Debian and Raspberry Pi OS bookworm ship 3.11.2,
+# so a satellite there could not install this file. CI runs the newest 3.11 and
+# does not notice.
 recipe-scrapers==15.13.0; python_version >= '3.11'
 recipe-scrapers==15.12.0; python_version < '3.11'
 
 # Flexible date parsing for expiry date extraction (required)
-python-dateutil==3.0.0
+python-dateutil==4.0.0; python_version >= '3.11'
+python-dateutil==3.0.0; python_version < '3.11'
 
 # Signed session cookies for browser authentication (required)
 itsdangerous==2.2.0
 
 # TOTP two-factor authentication (required)
-pyotp==2.10.0
+pyotp==2.12.5
 
 # QR code generation for TOTP setup page and phone deep-link (required).
 # [pil] pulls Pillow for the PNG TOTP code; SVG output uses qrcode's built-in
 # stdlib SVG factory in 8.x, so no extra (and no lxml) is needed.
-qrcode[pil]==8.2
+qrcode[pil]==8.3.1
 
 # mDNS advertisement so the Home Assistant integration can find this install
 # on the LAN without the owner typing an IP into the config flow (required).
 # Pure Python; pulls in ifaddr transitively for interface enumeration.
-zeroconf==0.151.5
+zeroconf==0.154.1; python_version >= '3.11'
+zeroconf==0.152.1; python_version < '3.11'

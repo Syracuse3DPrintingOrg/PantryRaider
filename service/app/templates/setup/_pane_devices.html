@@ -167,7 +167,7 @@
             {% endcall %}
           {% endcall %}
 
-          {% call panel('Find devices on the LAN', 'Scan your local network for Pantry Raider instances that have not checked in yet.') %}
+          {% call panel('Device discovery', 'Scan your local network for Pantry Raider instances that have not checked in yet.') %}
             {% call srow('Scan', 'Leave the range blank for this server\'s subnet.') %}
               <div class="input-group" style="max-width:420px">
                 <input type="text" class="form-control" id="scan_cidr" placeholder="192.168.1.0/24 (optional)" autocomplete="off">

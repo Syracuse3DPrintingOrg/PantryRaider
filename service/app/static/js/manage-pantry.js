@@ -12,15 +12,116 @@ var _mpConfig = (document.getElementById('manage-pantry-config') || {}).dataset 
 const cameraScanner = PR.cameraBarcodeScanner;
 let pendingFile = null;
 let queue = [];   // array of item objects
+// Scanned items wait here, in the page only, until they are imported. The
+// kiosk's return-to-home timer checks this and stays put while any are left.
+(window.PRUnsaved = window.PRUnsaved || []).push(() => queue.length > 0);
+
+// Items whose best-by date was typed by hand in the review list. Kept apart
+// from the items themselves, which are sent to the server as they are.
+const _handDated = new WeakSet();
+
+// A queued item's size as its box shows it: "64 Ounce" from a photo, or the
+// text typed into the box.
+function queueSize(item) {
+  if (item.package_size == null || item.package_size === '') return '';
+  return item.package_unit ? `${item.package_size} ${item.package_unit}` : String(item.package_size);
+}
 
 // A field edited in the review list writes straight back to its queue item.
 function setQueueField(i, field, value) {
   const item = queue[i];
   if (!item) return;
   if (field === 'quantity') item.quantity = parseFloat(value);
-  else if (field === 'best_by_date') item.best_by_date = value || null;
-  else item[field] = value;
+  else if (field === 'best_by_date') {
+    item.best_by_date = value || null;
+    // A date typed here is the person's own: no estimate badge, and a later
+    // storage change may extend it but never shortens it.
+    item.best_by_source = null;
+    if (value) _handDated.add(item); else _handDated.delete(item);
+  } else if (field === 'storage_type') {
+    // Picking an area replaces the product's own place (a Lazy Susan).
+    if (value === 'home') return;
+    const from = item.storage_type;
+    item.storage_type = value;
+    item.home_location_id = null;
+    item.home_location = null;
+    if (from !== value) followStorage(i, item, from);
+  } else if (field === 'size') {
+    // Typed text goes to the server as it is, which reads it ("64 oz").
+    item.package_size = value.trim() || null;
+    item.package_unit = null;
+  } else item[field] = value;
 }
+
+// The date was estimated for the storage the scan guessed. When the storage
+// is changed here, ask for the date the new area's shelf-life rule gives, so
+// chicken moved to Frozen does not keep its fridge date.
+async function followStorage(i, item, from) {
+  try {
+    const r = await fetch('analyze/best-by', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: item.name || '', category: item.category || '',
+        from_storage: from || '', to_storage: item.storage_type || '',
+        best_by_date: item.best_by_date || null, hand_set: _handDated.has(item),
+      }),
+    });
+    if (!r.ok) return;
+    const answer = await r.json();
+    // Only if the row still shows this item in this storage.
+    if (!answer.best_by_date || queue[i] !== item) return;
+    item.best_by_date = answer.best_by_date;
+    item.best_by_source = 'default';
+    _handDated.delete(item);
+    const dateEl = document.getElementById('queue-date-' + i);
+    if (dateEl) {
+      dateEl.value = answer.best_by_date;
+      dateEl.classList.add('field-saved');
+      setTimeout(() => dateEl.classList.remove('field-saved'), 800);
+    }
+  } catch (e) { /* the date stays as it was */ }
+}
+// A typed size, read by the server: {package_size, package_unit, size} or
+// {error}. Unreachable, the text goes through as it is and import reads it.
+async function readSize(typed) {
+  const text = (typed || '').trim();
+  if (!text) return { package_size: null, package_unit: null, size: '' };
+  try {
+    const r = await fetch('inventory/size?text=' + encodeURIComponent(text));
+    const body = await r.json();
+    if (r.status === 422) return { error: body.detail || 'That is not a size.' };
+    if (r.ok) return body;
+  } catch (e) { /* offline: fall through */ }
+  return { package_size: text, package_unit: null, size: text };
+}
+
+// Marks a size box as unreadable (message) or fine (null).
+function markSize(box, message) {
+  box.classList.toggle('is-invalid', !!message);
+  if (message) box.setAttribute('aria-invalid', 'true'); else box.removeAttribute('aria-invalid');
+  const hint = box.parentElement && box.parentElement.querySelector('.invalid-feedback');
+  if (hint) hint.textContent = message || '';
+}
+
+// A size typed into a queued item's box is checked right away, so one the
+// server cannot read is marked in its box rather than lost at import.
+async function setQueueSize(i, box) {
+  const item = queue[i];
+  if (!item) return;
+  const read = await readSize(box.value);
+  if (read.error) {
+    item.package_size = null;
+    item.package_unit = null;
+    markSize(box, read.error);
+    return;
+  }
+  item.package_size = read.package_size;
+  item.package_unit = read.package_unit;
+  box.value = read.size;
+  markSize(box, null);
+}
+
 // Whether label printing is turned on (FoodAssistant-fb8x). Gates the
 // "Print labels for this batch" affordance shown after an import.
 const PRINTING_ENABLED = _mpConfig.printing === '1';
@@ -794,7 +895,7 @@ async function analyzePhoto() {
 }
 
 // Manual Entry
-function addManualItem() {
+async function addManualItem() {
   const nameBox = document.getElementById('manual-name');
   const name = nameBox.value.trim();
   if (!name) {
@@ -805,10 +906,20 @@ function addManualItem() {
     return;
   }
   clearManualNameError();
+  const sizeBox = document.getElementById('manual-size');
+  const size = await readSize(sizeBox.value);
+  if (size.error) {
+    markSize(sizeBox, size.error);
+    sizeBox.focus();
+    return;
+  }
+  markSize(sizeBox, null);
   addToQueue([{
     name,
     quantity: parseFloat(document.getElementById('manual-qty').value) || 1,
     unit: document.getElementById('manual-unit').value || 'item',
+    package_size: size.package_size,
+    package_unit: size.package_unit,
     category: document.getElementById('manual-category').value,
     storage_type: document.getElementById('manual-storage').value,
     best_by_date: document.getElementById('manual-bestby').value || null,
@@ -817,6 +928,7 @@ function addManualItem() {
     confidence: 1.0,
   }]);
   document.getElementById('manual-name').value = '';
+  document.getElementById('manual-size').value = '';
   document.getElementById('manual-brand').value = '';
   document.getElementById('manual-notes').value = '';
   document.getElementById('manual-bestby').value = '';
@@ -857,7 +969,7 @@ function renderQueue() {
     <div class="card mb-2">
       <div class="card-body py-2">
         <div class="row g-2 align-items-center">
-          <div class="col-md-3">
+          <div class="col-md-2">
             <input class="form-control form-control-sm" value="${PR.esc(item.name)}"
                    data-on-change="setQueueField(${i}, 'name', this.value)" placeholder="Name">
           </div>
@@ -869,6 +981,12 @@ function renderQueue() {
             <input class="form-control form-control-sm" value="${PR.esc(item.unit||'item')}"
                    data-on-change="setQueueField(${i}, 'unit', this.value)" placeholder="Unit">
           </div>
+          <div class="col-6 col-md-1">
+            <input class="form-control form-control-sm" value="${PR.esc(queueSize(item))}"
+                   data-on-change="setQueueSize(${i}, this)" placeholder="Size each"
+                   aria-label="Size of each, like 64 oz" title="What one holds, like 64 oz, 500 g or 1.5 L">
+            <div class="invalid-feedback"></div>
+          </div>
           <div class="col-md-2">
             <select class="form-select form-select-sm" data-on-change="setQueueField(${i}, 'category', this.value)">
               ${categoryOptions(item.category)}
@@ -876,11 +994,11 @@ function renderQueue() {
           </div>
           <div class="col-md-2">
             <select class="form-select form-select-sm" data-on-change="setQueueField(${i}, 'storage_type', this.value)">
-              ${storageOptions(item.storage_type)}
+              ${queueStorageOptions(item)}
             </select>
           </div>
           <div class="col-md-2">
-            <input class="form-control form-control-sm" type="date" value="${item.best_by_date||''}"
+            <input class="form-control form-control-sm" type="date" id="queue-date-${i}" value="${item.best_by_date||''}"
                    data-on-change="setQueueField(${i}, 'best_by_date', this.value)" title="Best by date">
           </div>
           <div class="col-md-1 text-end">
@@ -1010,6 +1128,15 @@ function storageOptions(selected) {
   return STORAGES.map(s =>
     `<option value="${s}" ${s===selected?'selected':''}>${STORAGE_LABELS[s]}</option>`
   ).join('');
+}
+
+// The storage choices for one queued item. A product that already lives in a
+// place of your own keeps it, listed first and selected until another area is
+// picked.
+function queueStorageOptions(item) {
+  if (!item.home_location) return storageOptions(item.storage_type);
+  return `<option value="home" selected>${PR.esc(item.home_location)}</option>`
+    + storageOptions(null);
 }
 
 function showStatus(id, html, type, toastTitle) {

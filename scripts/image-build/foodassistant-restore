@@ -249,6 +249,11 @@ def member_error(name, member, allowed):
     if not parts:
         return "empty member name"
     clean = "/".join(parts)
+    # A data dir itself (or a folder above one) has to arrive as a real
+    # folder. As a link it would be moved into place and point the stack's
+    # data somewhere else.
+    if not member.isdir() and any(under(d, clean) for d in allowed):
+        return "a data dir is not a folder"
     if not any(under(clean, d) for d in allowed):
         # A bare parent of a data dir (the "service" above service/data) is
         # harmless: only the data dirs themselves are ever moved into place.
@@ -375,7 +380,7 @@ if ! tar_out="$(tar -xzf "$ARCHIVE" -C "$UNPACK_DIR" 2>&1)"; then
 fi
 for r in $roles; do
   s="$(_layout_dir "$SNAP_LAYOUT" "$r")"
-  if [ ! -d "$UNPACK_DIR/$s" ]; then
+  if [ ! -d "$UNPACK_DIR/$s" ] || [ -L "$UNPACK_DIR/$s" ]; then
     _result 0 "Unpack did not produce $s; nothing was changed." "$SOURCE_ARG" "" "" 0
   fi
 done
@@ -394,7 +399,7 @@ _dst() { printf '%s/%s' "$PROJECT_DIR" "$(_layout_dir "$DEVICE_LAYOUT" "$1")"; }
 # app data dir, in any letter case.
 DEVICE_LOCAL_FILES="bridge-token bridge-token-enforced bridge-token-grace-started
 bridge-identity-verified auth-state.json kiosk-launch-nonces.json setup-code
-device.key deck-push.json pairing.json restore-note-pending"
+device.key deck-push.json pairing.json restore-note-pending sessions.json"
 # Name of the note the app reads on its next start (auth_state.RESTORE_MARKER).
 RESTORE_MARKER="restore-note-pending"
 

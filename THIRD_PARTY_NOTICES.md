@@ -67,11 +67,13 @@ package's own license text ships inside its installed distribution.
 | Package | License |
 |---|---|
 | fastapi | MIT |
+| starlette | BSD-3-Clause |
 | uvicorn | BSD-3-Clause |
 | sqlalchemy | MIT |
 | pydantic, pydantic-settings | MIT |
 | httpx | BSD-3-Clause |
 | python-multipart | Apache-2.0 |
+| webauthn | BSD-3-Clause |
 | jinja2 | BSD-3-Clause |
 | google-genai | Apache-2.0 |
 | anthropic | Apache-2.0 |
@@ -85,17 +87,36 @@ package's own license text ships inside its installed distribution.
 | qrcode | BSD-3-Clause |
 | zeroconf | LGPL-2.1-or-later |
 
+Those packages bring others with them. `service/requirements.lock` is the
+full list the image installs. The ones below are named here because their
+license is not a plain permissive one, or because the wheel carries compiled
+libraries that have licenses of their own. Which libraries a wheel carries
+differs between the amd64 and arm64 builds, and each wheel's own `licenses`
+folder inside the image is the authority for that build.
+
+| Package | License | Carries |
+|---|---|---|
+| certifi | MPL-2.0 | Mozilla's list of certificate authorities |
+| cryptography | Apache-2.0 or BSD-3-Clause | OpenSSL (Apache-2.0) |
+| pyOpenSSL | Apache-2.0 | |
+| cbor2 | MIT | |
+| lxml | BSD-3-Clause | libxml2 and libxslt (MIT) |
+| uvloop | MIT or Apache-2.0 | libuv (MIT) |
+| pydantic-core | MIT | compiled Rust crates (MIT or Apache-2.0) |
+| Pillow | MIT-CMU (HPND) | libjpeg-turbo, libpng, zlib, libtiff, libwebp, OpenJPEG, Little CMS, FreeType (FreeType License) and others, each permissive |
+| requests | Apache-2.0 | |
+| rdflib | BSD-3-Clause | |
+| PyYAML | MIT | |
+
 ### Forager, the cloud companion (`cloud/requirements.txt`)
 
 Everything above that it shares, plus:
 
 | Package | License |
 |---|---|
-| starlette | BSD-3-Clause |
 | alembic | MIT |
+| sniffio | MIT or Apache-2.0 |
 | psycopg2-binary | LGPL-3.0-or-later (with the OpenSSL exception) |
-| webauthn | BSD-3-Clause |
-| cryptography | Apache-2.0 or BSD-3-Clause |
 
 ### Kitchen hardware (`streamdeck/requirements.txt`, `gadgets/requirements.txt`)
 
@@ -107,6 +128,29 @@ Everything above that it shares, plus:
 | dbus-fast | MIT |
 | smbus2 | MIT |
 | pyserial | BSD-3-Clause |
+| tomli | MIT |
+
+### Bluetooth thermometer and sensor formats
+
+The readers in `gadgets/foodassistant_gadgets/decoders.py` were written for
+Pantry Raider. No code from the projects below is included. They are where the
+byte layouts of each device's Bluetooth messages were learned, and they are
+credited here for that work.
+
+| Project | License | Devices |
+|---|---|---|
+| [thermopro-tools](https://github.com/martin-hughes/thermopro-tools) | MIT | ThermoPro TP25 family |
+| [thermopro-cli](https://github.com/daniel-corbett/thermopro-cli) | MIT | ThermoPro TP25 family |
+| [thermopro-ble](https://github.com/Bluetooth-Devices/thermopro-ble) | MIT | ThermoPro TempSpike |
+| [thermoworks-ha](https://github.com/jamesshannon/thermoworks-ha) | MIT | ThermoWorks BlueDOT |
+| [govee-ble](https://github.com/Bluetooth-Devices/govee-ble) | Apache-2.0 | Govee grill thermometers and hygrometers |
+| [GoveeWatcher](https://github.com/Thrilleratplay/GoveeWatcher) | MIT | Govee hygrometers |
+| [inkbird-ble](https://github.com/Bluetooth-Devices/inkbird-ble) | MIT | Inkbird sensors |
+| [pySwitchbot](https://github.com/sblibs/pySwitchbot) | MIT | SwitchBot meters |
+| [ble_monitor](https://github.com/custom-components/ble_monitor) | MIT | Xiaomi MiBeacon sensors |
+| [xiaomi-ble](https://github.com/Bluetooth-Devices/xiaomi-ble) | Apache-2.0 | Xiaomi MiBeacon sensors |
+| [ATC_MiThermometer](https://github.com/atc1441/ATC_MiThermometer) and the [pvvx build](https://github.com/pvvx/ATC_MiThermometer) | no standard license stated | the advertising formats of those custom firmwares |
+| [Combustion Inc documentation](https://github.com/combustion-inc/combustion-documentation) | published specification | Combustion Predictive Thermometer |
 
 The container image also carries a Python base image and the Debian packages it
 installs, each under its own license.

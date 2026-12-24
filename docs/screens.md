@@ -107,7 +107,7 @@ bigger text and buttons, a short menu and fewer controls.
 - Each item in your inventory has two buttons with their names on them,
   **Used it** (takes one out of stock) and **Edit**, and **More** for moving
   it, marking one opened or using all of it.
-- Print, Refresh (the pages keep themselves up to date), Tune My Suggestions
+- Print, Refresh (the pages keep themselves up to date), Suggestion filters
   and Open in Mealie are left out. A page that opens in a new tab would leave
   the tablet with no way back.
 - Anything you type uses Pantry Raider's own on-screen keyboard, so it works

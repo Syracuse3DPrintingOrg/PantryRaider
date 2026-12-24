@@ -778,3 +778,9 @@ def test_a_page_opened_while_a_timer_rings_takes_over_at_once():
         "t.deadline_epoch - serverNow() <= 0; }", "")
     app = (SERVICE / "app/static/js/screen-app.js").read_text()
     assert "timers[i].expired" in app and "'timers/events?wait=' + wait" in app
+
+
+@pytest.mark.parametrize("said", ["one", "number one", "option one", "the one"])
+def test_saying_one_picks_the_first_recipe(said):
+    first = OFFERED[0]
+    assert recipe_find.resolve_choice(said, OFFERED)["slug"] == first["slug"]

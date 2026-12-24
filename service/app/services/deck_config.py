@@ -37,6 +37,7 @@ from urllib.parse import quote
 
 from ..config import settings
 from .cameras import is_credentialed_url
+from . import tls
 from .state_lock import state_write_lock
 
 logger = logging.getLogger(__name__)
@@ -385,7 +386,7 @@ def push_to_deck(timeout: float = 4.0) -> bool:
         import httpx
         from .bridge import bridge_headers, invalidate_bridge_token
         cur = httpx.get(f"{_HOST_BRIDGE}/streamdeck/config", timeout=timeout,
-                        headers=bridge_headers())
+                        headers=bridge_headers(), verify=tls.default_context())
         if cur.status_code != 200:
             if cur.status_code == 401:
                 invalidate_bridge_token()
@@ -407,7 +408,8 @@ def push_to_deck(timeout: float = 4.0) -> bool:
             record_merged_push(form, inputs)
             return True
         r = httpx.post(f"{_HOST_BRIDGE}/streamdeck/config", json={"config": merged},
-                       timeout=timeout, headers=bridge_headers())
+                       timeout=timeout, headers=bridge_headers(),
+                       verify=tls.default_context())
         if r.status_code == 401:
             invalidate_bridge_token()
         if r.status_code != 200:

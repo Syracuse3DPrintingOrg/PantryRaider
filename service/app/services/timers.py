@@ -44,6 +44,7 @@ from pathlib import Path
 
 from .state_lock import state_write_lock
 from .state_writer import StateWriter
+from .wakeup import Wakeup
 
 
 @dataclass
@@ -239,12 +240,17 @@ def add_listener(fn) -> None:
         _listeners.append(fn)
 
 
+# Set by every timer event recorded in this process; held polls wait on it.
+_changed = Wakeup()
+
+
 def _record_locked(kind: str, timer: dict, now_epoch: float) -> dict:
     global _next_event
     event = {"id": _next_event, "ts": now_epoch, "type": kind, "timer": timer}
     _next_event += 1
     _events.append(event)
     del _events[:-_MAX_EVENTS]
+    _changed.notify()
     return event
 
 
@@ -475,10 +481,10 @@ def events_behind(result: dict, after_id) -> bool:
 async def wait_for_events(after_id: int = 0, timeout: float = 25.0, is_gone=None) -> dict:
     """Long poll for timer events: answers the moment one is recorded, when a
     running timer reaches its end, or after ``timeout`` seconds with none."""
-    import asyncio
     deadline = time.monotonic() + max(0.0, float(timeout))
     next_gone = 0.0
     while True:
+        seen = _changed.count()
         result = poll_events(after_id)
         now = time.monotonic()
         if result["events"] or events_behind(result, after_id) or now >= deadline:
@@ -490,10 +496,11 @@ async def wait_for_events(after_id: int = 0, timeout: float = 25.0, is_gone=None
                     return result
             except Exception:
                 is_gone = None
-        # Sleep to the next thing that can happen: a timer running out, or a
-        # short tick to notice one started, cancelled or dismissed elsewhere.
-        step = 0.1
+        # Wait for the next thing that can happen: a timer event recorded
+        # here (which wakes this at once), a timer running out, or the slow
+        # tick that notices a caller that has gone.
+        step = 0.5
         due = next_deadline()
         if due is not None:
             step = min(step, max(0.02, due - time.time()))
-        await asyncio.sleep(max(0.02, min(step, deadline - now)))
+        await _changed.wait(max(0.02, min(step, deadline - now)), seen)

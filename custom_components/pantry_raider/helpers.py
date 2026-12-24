@@ -615,16 +615,6 @@ def pairing_result(payload: Any) -> str:
     return "expired"
 
 
-def discovery_moves_entry(device_id: Any, state: Any) -> bool:
-    """Whether a zeroconf announcement may move a known install's entry to
-    the announced address: only when that address answered /ha/state as the
-    same install. An install in a container can announce its own container
-    address with the published port, which Home Assistant cannot reach."""
-    if not device_id or not isinstance(state, dict):
-        return False
-    return str(state.get("device_id") or "") == str(device_id)
-
-
 def auth_failure_action(is_satellite: bool) -> str:
     """'reauth' when the main install refuses the key (Home Assistant asks
     the user to reconnect), 'warn' for a bandit (its entities go unavailable)."""

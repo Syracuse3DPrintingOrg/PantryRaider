@@ -27,6 +27,7 @@ call.
 from __future__ import annotations
 
 import json
+import math
 import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -102,7 +103,7 @@ def _from_stored(data: dict) -> ActiveRecipe:
     return ActiveRecipe(
         title=str(data.get("title", "")), source=str(data.get("source", "")),
         id=data.get("id"), servings=int(data.get("servings", 1) or 1),
-        servings_scale=float(data.get("servings_scale", 1.0) or 1.0),
+        servings_scale=_stored_scale(data.get("servings_scale")),
         ingredients=ings, steps=list(data.get("steps") or []),
         notes=str(data.get("notes", "")),
     )
@@ -187,15 +188,28 @@ def _written(mtime: int | None) -> None:
         _mtime = mtime
 
 
+def _stored_scale(value) -> float:
+    """The saved servings scale, or 1 when the file holds something that is
+    not a usable number (a state file written before the scale was checked)."""
+    try:
+        f = float(value or 1.0)
+    except (TypeError, ValueError):
+        return 1.0
+    return f if f > 0 and math.isfinite(f) else 1.0
+
+
 def _to_float(value) -> float | None:
     """Best-effort numeric coercion for an ingredient quantity. Blank/None and
     unparseable strings (e.g. "to taste") become None so they render as-is."""
     if value is None or value == "":
         return None
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return None
+    # "inf" and "nan" parse as floats, and neither can be scaled or sent back
+    # as JSON.
+    return number if math.isfinite(number) else None
 
 
 def _normalize_ingredient(raw) -> Ingredient:
@@ -469,7 +483,7 @@ def scale_servings(factor: float) -> dict | None:
             f = float(factor)
         except (TypeError, ValueError):
             f = _active.servings_scale
-        if f > 0:
+        if f > 0 and math.isfinite(f):
             _active.servings_scale = f
         _persist_locked()
         return _serialize(_active)
@@ -561,7 +575,7 @@ def scale_recipe(slot: int, factor: float) -> dict | None:
             f = float(factor)
         except (TypeError, ValueError):
             f = r.servings_scale
-        if f > 0:
+        if f > 0 and math.isfinite(f):
             r.servings_scale = f
         _persist_locked()
         return _serialize_with_slot(r, slot)

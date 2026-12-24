@@ -20,8 +20,8 @@ please give us a chance to ship a fix before any public write-up.
 
 When reporting, include as much of the following as you can:
 
-- The app version (`APP_VERSION` in `service/app/config.py`, or the value shown
-  in the app's About page).
+- The app version (`APP_VERSION` in `service/app/config.py`, or what
+  `/admin/version` returns on your install).
 - The deployment mode (server, Pi Hosted, or Pi Remote) and which optional
   profiles are enabled (Grocy, Mealie, Ollama).
 - Clear reproduction steps, including any request payloads or configuration

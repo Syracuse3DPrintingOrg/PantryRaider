@@ -190,6 +190,33 @@ def test_locked_install_can_be_opened_with_auth_password(tmp_path):
     assert report["damaged"] is True and report["opens"] is True
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root opens any file")
+def test_settings_that_cannot_be_opened_never_start_open(tmp_path):
+    """A settings.json the app may not read (a restore run as another user)
+    holds a password that never loads. The app must come up locked, not as
+    a fresh install anyone on the network can set up."""
+    sf = tmp_path / "settings.json"
+    sf.write_text(json.dumps({"auth_password": hash_secret("hunter2")}))
+    sf.chmod(0)
+    try:
+        report = _start(tmp_path, _REPORT + (
+            "print(json.dumps({'unreadable': config.SETTINGS_UNREADABLE,\n"
+            "  'password': config.settings.auth_password,\n"
+            "  'configured': config.settings.is_configured()}))\n"))
+    finally:
+        sf.chmod(0o600)
+    assert report["unreadable"] is True
+    assert report["password"] == SETTINGS_LOCKED_PASSWORD
+    assert json.loads(sf.read_text())["auth_password"] != SETTINGS_LOCKED_PASSWORD
+
+
+def test_unreadable_login_page_says_what_to_fix(monkeypatch):
+    from app import config
+    from app.routers import ui
+    monkeypatch.setattr(config, "SETTINGS_UNREADABLE", True)
+    assert "not allowed to open it" in ui._settings_locked_note()
+
+
 def test_locked_login_page_says_why(monkeypatch):
     from app import config
     from app.routers import ui

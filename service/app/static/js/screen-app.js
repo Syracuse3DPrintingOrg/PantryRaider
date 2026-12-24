@@ -49,7 +49,7 @@
   var chrome = document.createElement('style');
   chrome.textContent =
     '.sa-exit{position:fixed;z-index:2045;right:calc(8px + var(--kiosk-inset-right,0px));' +
-    'top:calc(4px + var(--kiosk-inset-top,0px));min-width:64px;height:48px;padding:0 14px;border-radius:12px;' +
+    'top:calc(4px + var(--kiosk-inset-top,0px));min-width:64px;height:48px;padding:0 14px;border-radius:6px;' +
     'border:1px solid var(--bs-border-color,#3a3f47);background:rgba(20,22,26,.72);' +
     'background:color-mix(in srgb,var(--bs-body-bg,#14161a) 72%,transparent);' +
     'color:var(--bs-body-color,#fff);font:600 17px/46px inherit;font-family:inherit;text-align:center;cursor:pointer}' +
@@ -107,7 +107,7 @@
     '.sa-ring-k{font-size:30px;text-transform:uppercase;letter-spacing:2px}' +
     '.sa-ring-n{font-size:52px;font-weight:700;line-height:1.15;margin:12px 16px 32px 16px}' +
     '.sa-ring-note{font-size:30px;line-height:1.3;margin:-16px 24px 32px 24px;opacity:.95}' +
-    '.sa-ring button{height:96px;min-width:240px;margin:0 8px;border:0;border-radius:12px;background:#fff;' +
+    '.sa-ring button{height:96px;min-width:240px;margin:0 8px;border:0;border-radius:6px;background:#fff;' +
     'color:#b71c1c;font-size:34px;font-weight:600}' +
     '.sa-ring button.sa-more{background:transparent;color:#fff;border:3px solid #fff}';
   document.head.appendChild(style);

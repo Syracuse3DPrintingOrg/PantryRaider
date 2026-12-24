@@ -38,8 +38,10 @@ _UNIT_SECONDS = {
     "s": 1.0,
 }
 
-# A number that may be a decimal ("1.5") or a range ("10-12", "10 to 12").
-_NUMBER = r"\d+(?:\.\d+)?"
+# A number that may be a decimal ("1.5"), a fraction ("1/2", "1 1/2") or a
+# range ("10-12", "10 to 12"). Four digits is more than any step needs, and the
+# bound keeps a long run of digits from slowing the match.
+_NUMBER = r"(?:\d{1,4}\s+\d{1,4}/\d{1,4}|\d{1,4}/\d{1,4}|\d{1,4}(?:\.\d{1,4})?)"
 _RANGE = rf"{_NUMBER}(?:\s*(?:-|–|to)\s*{_NUMBER})?"
 
 # Build a unit alternation, longest first, so "hours" wins over "hour"/"hr"/"h".
@@ -48,8 +50,10 @@ _UNIT_ALT = "|".join(sorted(_UNIT_SECONDS, key=len, reverse=True))
 # One "<number><unit>" chunk, e.g. "90 seconds", "1.5 hours", "30 min", "1 hr".
 # The unit must be a whole word (\b) so "minutes" does not match inside a longer
 # token and "m" does not match the "m" in "marinade".
+# A match never starts inside a number: without the lookbehind "1/2 hour" read
+# as "2 hour" and "1,5 hours" as "5 hours".
 _CHUNK_RE = re.compile(
-    rf"(?P<value>{_RANGE})\s*(?P<unit>{_UNIT_ALT})\b",
+    rf"(?<![\d/.,])(?P<value>{_RANGE})\s*(?P<unit>{_UNIT_ALT})\b",
     re.IGNORECASE,
 )
 
@@ -163,7 +167,18 @@ def _range_upper(value: str) -> float:
     "10 to 12") we deliberately take the UPPER bound (cook a touch longer rather
     than under). A single number returns itself."""
     parts = re.split(r"\s*(?:-|–|to)\s*", value.strip())
-    return float(parts[-1])
+    return _to_number(parts[-1])
+
+
+def _to_number(token: str) -> float:
+    """A decimal, a fraction ("1/2") or a mixed number ("1 1/2") as a float.
+    A zero denominator counts as nothing."""
+    m = re.fullmatch(r"(?:(\d+)\s+)?(\d+)/(\d+)", token.strip())
+    if not m:
+        return float(token)
+    whole = float(m.group(1) or 0)
+    bottom = float(m.group(3))
+    return whole + (float(m.group(2)) / bottom if bottom else 0.0)
 
 
 def _label_from_step(step: str, max_words: int = 4, max_chars: int = 40) -> str:

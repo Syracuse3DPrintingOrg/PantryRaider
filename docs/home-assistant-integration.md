@@ -33,9 +33,14 @@ Installs on your network announce themselves, so a running Pantry Raider
 usually shows up in Home Assistant on its own under **Settings, Devices &
 Services** as a discovered device waiting to be set up. Click it, confirm the
 install it names, and you are done (if the install uses a password, you are sent
-to approve pairing on the kitchen screen, exactly as below). A discovered
-install that later changes its IP address is updated for you, so nothing breaks
-when your router hands it a new lease.
+to approve pairing on the kitchen screen, exactly as below).
+
+Give the install a fixed address (a DHCP reservation on your router, or its
+`.local` name) so it stays where Home Assistant expects it. If its address does
+change, add the integration again with the new address: your existing entry
+moves there, and its devices, entities and history stay as they were. Home
+Assistant does not follow an announcement to a new address on its own, because
+anything on the network can send one.
 
 Autodiscovery needs Home Assistant and the install to share a network that
 carries these announcements. A server running in a Docker bridge network (a

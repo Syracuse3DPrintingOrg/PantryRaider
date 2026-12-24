@@ -14,11 +14,19 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from ...config import settings
-from ...services import oidc, sessions
+from ...services import auth_state, oidc, sessions
 from ._common import router
 from .totp import _local_2fa_credential_ok
 
 _UNLINKED = {"oidc_subject": "", "oidc_account": "", "oidc_host": "", "oidc_only": False}
+
+
+def _end_other_sessions(request: Request, was_linked: bool) -> None:
+    """Taking a linked account away ends every other session, the same as a
+    password change or a removed passkey: one of them may have been opened
+    through the account that is being cut off."""
+    if was_linked:
+        auth_state.sign_out_others(request.session)
 
 
 class IdentityConfigPayload(BaseModel):
@@ -70,9 +78,11 @@ async def identity_config(request: Request, payload: IdentityConfigPayload):
     name = payload.name.strip()[:40]
     if not issuer_in and not client_id:
         # Turning it off: forget the provider and the link together.
+        was_linked = oidc.linked(settings)
         await asyncio.to_thread(settings.save, {
             "oidc_issuer": "", "oidc_client_id": "", "oidc_client_secret": "",
             "oidc_name": name, **_UNLINKED})
+        _end_other_sessions(request, was_linked)
         return _state(request)
     try:
         issuer = oidc.normalize_issuer(issuer_in)
@@ -91,9 +101,13 @@ async def identity_config(request: Request, payload: IdentityConfigPayload):
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     changes = {"oidc_issuer": issuer, "oidc_client_id": client_id,
                "oidc_client_secret": secret, "oidc_name": name}
-    if issuer != settings.oidc_issuer or client_id != settings.oidc_client_id:
+    unlinks = issuer != settings.oidc_issuer or client_id != settings.oidc_client_id
+    was_linked = oidc.linked(settings)
+    if unlinks:
         changes.update(_UNLINKED)
     await asyncio.to_thread(settings.save, changes)
+    if unlinks:
+        _end_other_sessions(request, was_linked)
     return _state(request)
 
 
@@ -124,7 +138,9 @@ async def identity_link(request: Request, payload: IdentityLinkPayload):
 
 @router.post("/oidc/unlink")
 async def identity_unlink(request: Request):
+    was_linked = oidc.linked(settings)
     await asyncio.to_thread(settings.save, dict(_UNLINKED))
+    _end_other_sessions(request, was_linked)
     return _state(request)
 
 

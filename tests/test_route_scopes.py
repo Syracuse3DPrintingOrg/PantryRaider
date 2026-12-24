@@ -99,6 +99,9 @@ def test_every_always_public_entry_is_public():
     ("POST", "/setup/save"), ("POST", "/api/pairing/approve"), ("POST", "/admin/restore"),
     ("POST", "/tunnel/start"), ("POST", "/printing/install"), ("GET", "/api/credentials"),
     ("GET", "/openapi.json"), ("POST", "/api/devices/scan"), ("GET", "/ui/camera/preview"),
+    ("POST", "/printing/label/layout"), ("POST", "/printing/label/layout/presets"),
+    ("POST", "/printing/label/layout/presets/delete"),
+    ("POST", "/recipes/migrate-from-mealie"),
 ])
 def test_legacy_keys_never_reach_the_admin_surface(method, path):
     assert access.route_family(method, path) == "admin"

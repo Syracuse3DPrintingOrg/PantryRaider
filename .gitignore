@@ -4,8 +4,22 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 grocy/data/
+grocy/config/
+mealie/data/
 ollama/models/
 service/data/
+# The data folders an installed server mounts beside its compose file.
+/data/
+/grocy/
+/mealie/
+/beszel_socket/
+/beszel_agent_data/
+# Keys and remote-backup credentials never belong in the tree.
+.env.*
+!.env.example
+*.pem
+*.key
+rclone.conf
 *.db
 *.sqlite
 .DS_Store

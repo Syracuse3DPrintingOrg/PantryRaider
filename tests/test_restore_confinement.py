@@ -201,6 +201,30 @@ def test_symlink_with_dotdot_target_is_rejected(rig, tmp_path):
     assert rc == 1 and result["ok"] is False
 
 
+@pytest.mark.parametrize("target", [".", "grocy", "data/sub"])
+def test_a_data_dir_that_arrives_as_a_link_is_rejected(rig, tmp_path, target):
+    """The data dir itself has to be a real folder: as a link it would be
+    moved into place and the stack's data would live wherever it points."""
+    arc = make_archive(tmp_path / "evil.tar.gz", [
+        ("service/data", "sym", target),
+    ])
+    rc, result, _ = run_restore(rig, str(arc))
+    assert result["ok"] is False
+    assert not (rig / "service" / "data").is_symlink()
+    assert (rig / "service" / "data" / "settings.json").read_text() == '{"live": true}\n'
+    assert (rig / "docker-compose.appliance.yml").read_text() == "services: {}\n"
+
+
+def test_a_file_where_a_data_dir_belongs_is_rejected(rig, tmp_path):
+    arc = make_archive(tmp_path / "evil.tar.gz", [
+        ("service", "dir", None),
+        ("service/data", "file", "not a folder"),
+    ])
+    rc, result, _ = run_restore(rig, str(arc))
+    assert result["ok"] is False
+    assert (rig / "service" / "data" / "settings.json").exists()
+
+
 def test_in_tree_relative_symlink_is_allowed(rig, tmp_path):
     archive = make_archive(tmp_path / "symok.tar.gz", [
         ("service/data/real.txt", "file", "hello\n"),

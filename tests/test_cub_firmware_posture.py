@@ -163,6 +163,34 @@ def test_the_cub_exposes_nothing_writable():
         "or keep the firmware read only")
 
 
+_WRITABLE_KINDS = ("switch", "button", "light", "fan", "number", "select",
+                   "lock", "valve", "cover", "text", "datetime", "siren",
+                   "media_player", "climate", "alarm_control_panel")
+
+
+@pytest.mark.parametrize("package", sorted(
+    p.name for p in (_BASE.parent).glob("*.yaml")))
+def test_no_board_package_exposes_anything_writable(package):
+    """The same rule for every package a shipped image is built from, not
+    only the base: a writable entity is fine on the board (the backlight is
+    one) as long as it is internal, so it never appears on the API."""
+    class _Loader(yaml.SafeLoader):
+        pass
+
+    _Loader.add_multi_constructor("!", lambda loader, suffix, node: None)
+    config = yaml.load((_BASE.parent / package).read_text(), Loader=_Loader) or {}
+    exposed = []
+    for kind in _WRITABLE_KINDS:
+        entries = config.get(kind) or []
+        if isinstance(entries, dict):
+            entries = [entries]
+        for entry in entries:
+            if isinstance(entry, dict) and not entry.get("internal"):
+                exposed.append(f"{kind}: {entry.get('name') or entry.get('id')}")
+    assert not exposed, (
+        f"{package} puts writable entities on the unencrypted API: {exposed}")
+
+
 @pytest.mark.parametrize("name", [
     "pantry_raider.cpp", "pantry_raider.h", "automation.h", "cub_ble_parse.h",
     "__init__.py", "sensor.py", "text_sensor.py", "check_vectors.py",

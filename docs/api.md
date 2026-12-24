@@ -2,7 +2,7 @@
 
 Pantry Raider exposes a REST API used by the UI, Home Assistant, and any external integrations.
 
-Interactive docs (Swagger UI) are available at `/docs` when the app is running.
+Your own install lists every route at `/docs` (sign in as the admin first), and serves the machine-readable OpenAPI description at `/openapi.json`. The page needs no internet connection.
 
 ## Authentication
 
@@ -86,7 +86,7 @@ to one job. A new key is shown once, so copy it then.
 | `GET /inventory/dashboard` | Full stock grouped by storage location |
 | `GET /admin/version` | Running version string |
 | `GET /admin/check-update` | Compare running version against the latest GitHub release |
-| `GET /admin/backup` | Download app data as a zip archive |
+| `POST /admin/backup` | Download app data as a zip archive (form fields `backup_password`, the current app password, and optional `include_secrets`) |
 | `POST /admin/restore` | Restore app data from an uploaded backup zip |
 | `POST /admin/backup/remote` | Push backup to configured rclone remote |
 | `POST /admin/backup/test-remote` | Test that rclone can reach the configured remote |
@@ -96,8 +96,8 @@ to one job. A new key is shown once, so copy it then.
 
 ## Current Recipe and Timers
 
-The active recipe and timers live in server memory so every surface (web UI,
-Stream Deck, satellites) shares one state. On a Pi Remote the timer endpoints
+The active recipe and timers are kept on the server, and survive a restart,
+so every surface (web UI, Stream Deck, satellites) shares one state. On a Pi Remote the timer endpoints
 forward to the main server, so a timer started at any screen or deck shows up,
 can be extended, and can be cancelled everywhere.
 
@@ -225,7 +225,7 @@ itself exposes a `POST /restore` it proxies to, but this file documents the app 
 
 `GET /ui/expiring?days=N`: show items expiring within N days (default 7).
 
-`GET /admin/backup?include_secrets=true`: include API keys and passwords in the backup zip (omit for a safe-to-store redacted copy).
+`POST /admin/backup` with the form field `include_secrets=true`: include API keys and passwords in the backup zip (omit for a safe-to-store redacted copy). The current app password goes in `backup_password` either way.
 
 `GET /inventory/dashboard` returns JSON matching the Grocy stock structure, grouped by storage category. This is the endpoint the Home Assistant Lovelace dashboard polls.
 
@@ -234,6 +234,8 @@ itself exposes a `POST /restore` it proxies to, but this file documents the app 
 `GET /inventory/dashboard?dates=split`: a place that holds more than one best-by date for a product gets a row for each date instead. Such a row carries `"by_date": true`, its own `amount`, `amount_opened`, `best_before_date`, `days_remaining`, `urgency` and `added_date`, and `stock_entry_id`, the Grocy stock entry a label printed from the row points at; `product_amount` stays the product's total. A place with a single date, and stock with no location, keep one row without these keys, as in `breakdown`. `dates=auto`, which the Inventory page sends, reads like `split` while One row per best-by date (Settings, Inventory) is on, the default, and like `breakdown` when it is off.
 
 The buttons on a `by_date` row name its place and date, so they touch only that stock: `POST /inventory/consume/{id}?amount=N&location_id=L&best_before_date=D`, `POST /inventory/open/{id}?location_id=L&best_before_date=D`, `PATCH /inventory/edit/{id}` with `from_location_id` and `from_best_before_date` in the body (the new date stays in `best_before_date`, and a `category` still applies to the whole product), and `POST /inventory/move/{id}` with `from_best_before_date` next to `from_location_id`. The date `D` is `YYYY-MM-DD`, or `none` for the stock with no best-by date, and always comes with a location; a malformed date, or one without a location, answers 422. When Grocy cannot act on exactly that stock, for example because it would use an opened item or an earlier date first, the call answers 409 with the reason in `detail` (such as "Grocy would use an opened one first, so nothing was used.") and changes nothing; when the row's stock is gone it answers 404. A consume answers how much was `consumed` of the `requested` amount, with `complete` false when Grocy stopped partway; an open answers the `new_best_by` of the opened item, and a move what was `left_behind`. The page's Edit window also sends `from_location_id` and `from_best_before_date` for a plain row whose place holds one best-by date, so a changed date reaches only that place's stock. `POST /inventory/move/{id}` also takes an optional `amount` next to `from_location_id`, with or without `from_best_before_date`, and then moves only that much: the stock Grocy would use first goes first, only the part that moves gets a new best-by date, and `left_behind` counts only what was asked for and did not move. An `amount` of at least what is there moves all of it, and one of 0 or less, or one sent without `from_location_id`, answers 422. Without these parameters every call works as before.
+
+`POST /inventory/amount/{id}` sets how much one row holds, with a JSON body of `amount` (0 or more, in the product's stock unit), and optionally `location_id`, `best_before_date` (`YYYY-MM-DD` or `none`, with `location_id`) and `expected_amount`. Without a location the row is the whole product; with one it is that place; with a date too it is that date's stock there. Grocy books the difference as an inventory correction, never as a consume: more is added at the row's place with the row's best-by date, less is taken from the row's own stock. The answer gives the row's amount `before` and `after`. A row that no longer holds `expected_amount` answers 409 and changes nothing, as does a product weighed with its container.
 
 `GET /expiring/summary` returns urgency bucket counts:
 

@@ -76,6 +76,45 @@ async def _maybe_refresh(db: Session) -> None:
         pass
 
 
+_refresh_task = None
+
+
+def refresh_soon() -> None:
+    """Start the throttled refresh without waiting for it.
+
+    For the status poll every page makes: it must answer from what is
+    already stored, so a slow or unreachable Grocy never holds up a whole
+    tick. The refresh runs on a session of its own and the next poll counts
+    what it found.
+    """
+    global _refresh_task
+    if time.monotonic() - _last_refresh < _REFRESH_THROTTLE_SECS:
+        return
+    if _refresh_task is not None and not _refresh_task.done():
+        return
+
+    async def _run() -> None:
+        from ..database import SessionLocal
+        db = SessionLocal()
+        try:
+            await _maybe_refresh(db)
+        finally:
+            await run_in_threadpool(db.close)
+
+    import asyncio
+    try:
+        _refresh_task = asyncio.get_running_loop().create_task(_run())
+    except RuntimeError:
+        pass  # no running loop: the next request that has one starts it
+
+
+async def count_stored(db: Session) -> dict:
+    """The active count from what is already stored, with the throttled
+    refresh started beside it. What the status poll reads."""
+    refresh_soon()
+    return {"count": await run_in_threadpool(action_items.count_active, db)}
+
+
 @router.get("")
 async def list_items(request: Request, db: Session = Depends(get_db)):
     """Active action items (open + due snoozed), newest first, plus a count."""

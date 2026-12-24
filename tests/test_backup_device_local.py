@@ -47,7 +47,7 @@ def test_the_lists_match_the_contract():
         "bridge-token", "bridge-token-enforced", "bridge-token-grace-started",
         "bridge-identity-verified", "auth-state.json", "kiosk-launch-nonces.json",
         "setup-code", "device.key", "deck-push.json", "pairing.json",
-        "restore-note-pending",
+        "restore-note-pending", "sessions.json",
     }
     assert {"rclone.conf", "credentials.json", "identity.key"} <= admin._SECRET_FILES
     # A device-local file is never merely a secret: include_secrets must not
@@ -181,3 +181,24 @@ def test_a_restore_never_writes_deck_push_json(data_dir):
     out = admin._restore_zip(archive)
     assert out["restored_files"] == 1  # settings.json only
     assert (data_dir / "deck-push.json").read_text() == '{"pushed": "this-device"}'
+
+
+def test_a_restore_keeps_this_devices_list_of_signed_out_browsers(data_dir):
+    """sessions.json says which browsers were signed out. Last week's copy
+    would let a phone signed out yesterday back in."""
+    (data_dir / "settings.json").write_text(json.dumps({"grocy_base_url": "http://live"}))
+    (data_dir / "sessions.json").write_text('{"revoked": {"lost-phone": 1}}')
+    old = _zip_with({
+        f"{_PREFIX}/settings.json": json.dumps({"grocy_base_url": "http://restored"}),
+        f"{_PREFIX}/sessions.json": '{"revoked": {}}',
+    })
+    out = admin._restore_zip(old)
+    assert out["restored_files"] == 1
+    assert json.loads((data_dir / "sessions.json").read_text())["revoked"] == {"lost-phone": 1}
+    assert out["sign_in_changed"] is False
+
+
+def test_a_restore_that_brings_another_password_says_so(data_dir):
+    (data_dir / "settings.json").write_text(json.dumps({"grocy_base_url": "http://live"}))
+    old = _zip_with({f"{_PREFIX}/settings.json": json.dumps({"viewer_password": "scrypt$other"})})
+    assert admin._restore_zip(old)["sign_in_changed"] is True

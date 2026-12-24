@@ -17,6 +17,7 @@ from datetime import date
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
+from ..config import settings
 from ..services import access, auth_state, local_agents
 from ..services.url_safety import safe_nav_path
 
@@ -48,7 +49,7 @@ async def launch(request: Request, ticket: str = "", next: str = "", probe: str 
             # A Bandit's kiosk PIN, once unlocked on this screen, stays
             # unlocked across the screen's own restarts, as its long-lived
             # cookie kept it before the screen signed itself in.
-            pin_ok = request.session.get("pin_ok") is True
+            pin_ok = settings.pin_unlocked(request.session)
             request.session.clear()
             request.session["authed"] = True
             request.session["role"] = "kiosk"
@@ -57,7 +58,7 @@ async def launch(request: Request, ticket: str = "", next: str = "", probe: str 
             from ..services import sessions
             sessions.new_id(request.session)
             if pin_ok:
-                request.session["pin_ok"] = True
+                settings.pin_mark_unlocked(request.session)
             try:
                 auth_state.record_ticket_redeemed()
             except Exception:

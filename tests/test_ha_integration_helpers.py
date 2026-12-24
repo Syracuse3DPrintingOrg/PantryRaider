@@ -193,14 +193,6 @@ def test_expiry_counts_read_unavailable_when_the_install_could_not_read_them():
     assert set(helpers.EXPIRING_SENSOR_KEYS) <= set(helpers.applicable_sensor_keys(_server_payload()))
 
 
-def test_a_discovery_moves_an_entry_only_to_the_same_install():
-    assert helpers.discovery_moves_entry("dev-1", {"device_id": "dev-1"}) is True
-    assert helpers.discovery_moves_entry("dev-1", {"device_id": "dev-2"}) is False
-    assert helpers.discovery_moves_entry("dev-1", {}) is False
-    assert helpers.discovery_moves_entry("dev-1", None) is False
-    assert helpers.discovery_moves_entry("", {"device_id": ""}) is False
-
-
 def test_probe_naming_and_ids():
     assert helpers.probe_display_name("TempSpike", "Internal") == "TempSpike Internal"
     assert helpers.probe_display_name("TempSpike", "") == "TempSpike"

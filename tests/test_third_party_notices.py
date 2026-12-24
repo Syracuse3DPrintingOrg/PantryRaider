@@ -122,3 +122,33 @@ def test_weather_page_credits_open_meteo():
     assert "Weather data by" in weather
     assert "open-meteo.com" in weather
     assert "CC BY 4.0" in weather
+
+
+def test_every_pinned_package_is_in_the_notices():
+    """A package added to a requirements file has to be added to the notices
+    in the same change. Names are compared without case or extras."""
+    import re
+    notices = NOTICES.read_text().lower()
+    missing = []
+    for req in ("service/requirements.txt", "cloud/requirements.txt",
+                "streamdeck/requirements.txt", "gadgets/requirements.txt"):
+        path = ROOT / req
+        if not path.exists():
+            continue
+        for line in path.read_text().splitlines():
+            m = re.match(r"\s*([A-Za-z0-9_.-]+)(\[[^\]]*\])?\s*(==|>=|~=|<|>|;|$)", line)
+            if not m or line.lstrip().startswith(("#", "-")):
+                continue
+            name = m.group(1).lower()
+            if not re.search(r"\|[^|\n]*\b" + re.escape(name) + r"\b[^|\n]*\|", notices):
+                missing.append(f"{req}: {name}")
+    assert not missing, "add these to THIRD_PARTY_NOTICES.md:\n" + "\n".join(sorted(set(missing)))
+
+
+def test_the_decoder_sources_carry_their_licenses():
+    import re
+    decoders = (ROOT / "gadgets/foodassistant_gadgets/decoders.py").read_text()
+    notices = NOTICES.read_text()
+    for repo in sorted(set(re.findall(r"https://github\.com/([\w.-]+/[\w.-]+)", decoders))):
+        repo = repo.rstrip(".,)")
+        assert f"github.com/{repo}" in notices, f"{repo} is named in decoders.py but not in the notices"

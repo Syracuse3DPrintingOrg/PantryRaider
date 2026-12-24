@@ -6,6 +6,7 @@ Functions take a SQLAlchemy session, matching the action-items / pending stores.
 """
 from __future__ import annotations
 
+import math
 from datetime import date as _date, datetime, timezone
 
 from sqlalchemy.orm import Session
@@ -23,9 +24,11 @@ def _num(value) -> float | None:
     if value is None or value == "":
         return None
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return None
+    # Infinity and not-a-number cannot be totalled or sent back as JSON.
+    return number if math.isfinite(number) else None
 
 
 def _row_dict(row: IntakeLog) -> dict:
@@ -53,7 +56,8 @@ def day_totals(entries: list[dict]) -> dict:
     for e in entries or []:
         for m in _MACROS:
             v = e.get(m)
-            if isinstance(v, (int, float)):
+            # An entry saved before the log refused infinity still totals.
+            if isinstance(v, (int, float)) and math.isfinite(v):
                 totals[m] += v
     return {m: round(totals[m], 1) for m in _MACROS} | {"count": len(entries or [])}
 

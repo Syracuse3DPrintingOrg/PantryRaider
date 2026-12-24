@@ -49,8 +49,10 @@ light:
   - platform: monochromatic
     output: backlight_pwm
     name: Backlight
+    # Internal: the shipped API has no key, so nothing on it may be
+    # something another device on the network can switch.
+    internal: true
     restore_mode: ALWAYS_ON
-    entity_category: config
 
 font:
   - file: gfonts://Roboto

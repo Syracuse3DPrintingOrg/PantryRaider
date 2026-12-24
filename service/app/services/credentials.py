@@ -408,7 +408,10 @@ def _background_write() -> None:
                 if not again:
                     _state["queued"] = False
                     _idle.notify_all()
-                    return
+        # Returning from inside the finally would swallow an exception on its
+        # way out (Python 3.14 warns about it), so the loop ends here instead.
+        if not again:
+            return
 
 
 def _merge_back(take: dict) -> None:

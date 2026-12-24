@@ -84,7 +84,7 @@ regenerate the lock in the same commit with [uv](https://docs.astral.sh/uv/),
 from the repository root:
 
 ```bash
-uv pip compile cloud/requirements.txt --universal --python-version 3.12 --generate-hashes -o cloud/requirements.lock
+uv pip compile cloud/requirements.txt --universal --python-version 3.15 --generate-hashes -o cloud/requirements.lock
 ```
 
 `tests/test_requirements_lock.py` fails when a pin is missing from the lock

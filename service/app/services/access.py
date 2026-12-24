@@ -862,8 +862,16 @@ _ADMIN_TREES = ("/setup", "/admin", "/tunnel")
 _ADMIN_EXACT_ANY = frozenset({"/api/pairing/approve", "/api/pairing/deny",
                               "/api/pairing/pending", "/docs", "/redoc",
                               "/openapi.json", "/docs/oauth2-redirect"})
+# The label layout and its saved designs are settings: they are edited on the
+# Settings page and written with settings.save, so only an admin changes them.
 _ADMIN_POSTS = frozenset({"/printing/install", "/printing/bluetooth/setup",
-                          "/printing/add", "/printing/remove", "/gadgets/install"})
+                          "/printing/add", "/printing/remove", "/gadgets/install",
+                          "/printing/label/layout",
+                          "/printing/label/layout/presets",
+                          "/printing/label/layout/presets/delete",
+                          # The photo source check on the Display settings.
+                          "/ui/screensaver/photos/test",
+                          "/recipes/migrate-from-mealie"})
 _HA_FAMILY = {("GET", "/ha/state"), ("POST", "/ha/settings"), ("POST", "/ha/display"),
               ("POST", "/ha/connect"), ("POST", "/ha/disconnect"),
               ("POST", "/ha/revoke-key")}

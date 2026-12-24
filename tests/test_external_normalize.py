@@ -110,3 +110,25 @@ def test_mealdb_find_specialty_pantry_yields_recipes(monkeypatch):
              "Shredded Swiss Cheese", "Boneless Skinless Chicken Breast"]
     recipes = asyncio.run(recipes_external._mealdb_find(stock, limit=12))
     assert {r["external_id"] for r in recipes} == {"1", "2"}
+
+
+def test_the_lookup_cache_lasts_its_hour_after_the_first_expiry(monkeypatch):
+    """After the first hour the cache used to be emptied on every call. Each
+    expiry starts a new hour instead."""
+    from app.services import recipes_external as ext
+
+    now = [1_000_000.0]
+    monkeypatch.setattr(ext.time, "time", lambda: now[0])
+    monkeypatch.setattr(ext, "_cache_at", 0.0)
+    monkeypatch.setattr(ext, "_search_cache", {})
+    monkeypatch.setattr(ext, "_recipe_cache", {})
+
+    ext._expire_cache(); ext._touch_cache()
+    ext._search_cache["a"] = 1
+    now[0] += ext._CACHE_TTL + 5
+    ext._expire_cache(); ext._touch_cache()
+    assert ext._search_cache == {}
+    ext._search_cache["b"] = 2
+    now[0] += 60
+    ext._expire_cache(); ext._touch_cache()
+    assert ext._search_cache == {"b": 2}

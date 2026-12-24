@@ -64,6 +64,14 @@ if ! members="$(tar -tzf "$ARCHIVE" 2>/dev/null)"; then
   echo "ERROR: $ARCHIVE is not a readable .tar.gz backup." >&2
   exit 1
 fi
+# Every data folder, and each folder above one, has to arrive as a real
+# folder. As a link it would send the files unpacked after it somewhere else
+# (over the compose file or .env beside the data).
+if tar -tvzf "$ARCHIVE" 2>/dev/null | grep -E '^[lh]' \
+    | grep -Eq ' (\./)?(service|service/data|data|grocy|grocy/config|mealie|mealie/data)/? (->|link to) '; then
+  echo "ERROR: $ARCHIVE has a link where a data folder belongs, so it is not a Pantry Raider backup." >&2
+  exit 1
+fi
 SNAP=""
 grep -Eq '^(\./)?service/data(/|$)' <<< "$members" && SNAP="server"
 if grep -Eq '^(\./)?data(/|$)' <<< "$members"; then
@@ -152,7 +160,7 @@ tar -xzf "$ARCHIVE" -C "$PROJECT_DIR" "${UNPACK[@]}"
 # service/app/routers/admin.py (a test checks it).
 DEVICE_LOCAL_FILES="bridge-token bridge-token-enforced bridge-token-grace-started
 bridge-identity-verified auth-state.json kiosk-launch-nonces.json setup-code
-device.key deck-push.json pairing.json restore-note-pending"
+device.key deck-push.json pairing.json restore-note-pending sessions.json"
 APP_DATA="$(layout_dir "$LAYOUT" app)"
 PREV="$APP_DATA.pre-restore-$STAMP"
 if [ -d "$APP_DATA" ]; then

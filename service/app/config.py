@@ -16,7 +16,7 @@ from . import durable as _durable
 
 # Single source of truth for the app version (shown in the UI, used by the
 # update checker, and reported by FastAPI). Bump on each tagged release.
-APP_VERSION = "0.21.176"
+APP_VERSION = "0.21.214"
 
 # Single source of truth for the product's display name. The internal runtime
 # identifiers (systemd units, install paths, the foodassistant_streamdeck
@@ -51,6 +51,17 @@ SETTINGS_LOCKED_MESSAGE = (
 
 # Set at startup when settings.json was damaged beyond repair (see above).
 SETTINGS_DAMAGED = False
+
+# A settings.json that is there but cannot be opened (the wrong owner after a
+# restore, a failing disk) is the same danger: the saved password never
+# loads. The app locks the same way, and says what to fix.
+SETTINGS_UNREADABLE_MESSAGE = (
+    "The settings file is there but Pantry Raider is not allowed to open it, "
+    "so it is locked to keep this kitchen safe. Give the app's user read and "
+    "write access to settings.json in the data folder (a restore run as "
+    "another user is the usual cause), then restart Pantry Raider. To get in "
+    "before then, set AUTH_PASSWORD for the app and restart it.")
+SETTINGS_UNREADABLE = False
 
 
 class SettingsLockedError(OSError):
@@ -408,8 +419,6 @@ AI_MODELS = {
         {"id": "gpt-6-luna",   "note": "Fast, cheap, multimodal. Good default."},
         {"id": "gpt-6.1-sol",  "note": "Higher accuracy for a moderate price."},
         {"id": "gpt-6-astra",  "note": "Most capable for hard images; costs much more."},
-        {"id": "gpt-4o-mini",  "note": "Retiring January 14, 2027. Switches to gpt-6-luna after that."},
-        {"id": "gpt-4.1-mini", "note": "Retiring January 14, 2027. Switches to gpt-6-luna after that."},
     ],
     "anthropic": [
         {"id": "claude-haiku-5-5",   "note": "Fast, cheap, vision-capable. Good default."},
@@ -1905,6 +1914,27 @@ class Settings(BaseSettings):
         """True when the numeric kiosk PIN should gate the UI (satellite only)."""
         return self.is_satellite() and bool(self.kiosk_pin)
 
+    def pin_stamp(self) -> str:
+        """A short mark of the PIN as it is stored now. A session that
+        unlocked carries the mark, so changing the PIN locks every browser
+        that unlocked with the old one."""
+        import hashlib
+        return hashlib.sha256(("pin-stamp:" + (self.kiosk_pin or "")).encode()).hexdigest()[:16]
+
+    def pin_unlocked(self, session) -> bool:
+        """True when this session unlocked with the PIN in force now. A
+        session from before the mark existed (a bare True) is taken as
+        unlocked once and given the mark, so an update does not ask every
+        screen for its PIN again."""
+        mark = session.get("pin_ok")
+        if mark is True:
+            session["pin_ok"] = self.pin_stamp()
+            return True
+        return bool(mark) and mark == self.pin_stamp()
+
+    def pin_mark_unlocked(self, session) -> None:
+        session["pin_ok"] = self.pin_stamp()
+
     def fleet_relay_active(self, cap: str) -> bool:
         """True when this satellite's server relays the given service for it.
 
@@ -2803,9 +2833,11 @@ if _startup_load is not None and _startup_load.state == _durable.DAMAGED:
     import logging as _logging
     _logging.getLogger("foodassistant.config").error(SETTINGS_LOCKED_MESSAGE)
 elif _startup_load is not None and _startup_load.state == _durable.UNREADABLE:
+    SETTINGS_UNREADABLE = True
+    if "auth_password" not in settings.model_fields_set:
+        object.__setattr__(settings, "auth_password", SETTINGS_LOCKED_PASSWORD)
     import logging as _logging
-    _logging.getLogger("foodassistant.config").error(
-        "settings.json could not be opened at startup; check its permissions")
+    _logging.getLogger("foodassistant.config").error(SETTINGS_UNREADABLE_MESSAGE)
 elif _startup_load is not None and isinstance(_startup_load.doc, dict):
     try:
         _saved = _startup_load.doc

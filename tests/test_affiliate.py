@@ -191,7 +191,7 @@ def test_shop_page_renders_with_its_note(client):
     # claim the project is open source.
     assert "free for personal and non-commercial use" in body
     assert "open source" not in body
-    assert "Recommended Kitchen Products" in body
+    assert "</i>Shop</h4>" in body
     # The kitchen owns only blender/oven, so the un-owned picks are pinned.
     assert "Recommended for you" in body
 

@@ -457,6 +457,9 @@ DEVICE_LOCAL_FILES = frozenset({
     "bridge-identity-verified", "auth-state.json", "kiosk-launch-nonces.json",
     "setup-code", "device.key", "deck-push.json", "pairing.json",
     "restore-note-pending",
+    # Who is signed in and who was signed out. An older copy would let a
+    # browser that was signed out since then back in.
+    "sessions.json",
 })
 
 
@@ -676,6 +679,19 @@ _RESTORE_LOCK = threading.Lock()
 # block, its credential there and the server's Home Assistant key policy) comes
 # only from a verified pull, so an older or another device's copy in an archive
 # never replaces the one it has.
+# The settings a person signs in with. When a restore changes any of them,
+# browsers signed in under the old ones are signed out.
+_SIGN_IN_KEYS = (
+    "auth_password", "viewer_password", "local_totp_enabled", "local_totp_secret",
+    "local_passkeys", "oidc_issuer", "oidc_client_id", "oidc_subject", "oidc_only",
+)
+
+
+def _sign_in_settings() -> str:
+    return json.dumps({k: getattr(settings, k, None) for k in _SIGN_IN_KEYS},
+                      sort_keys=True, default=str)
+
+
 _DEVICE_IDENTITY_KEYS = [
     "deployment_mode", "device_id",
     "remote_server_url", "remote_server_ip", "remote_server_host",
@@ -884,6 +900,8 @@ def _apply_restore(zip_bytes: bytes) -> dict:
     # ... and what this device is, which never comes from an archive.
     current_identity = {k: getattr(settings, k, None) for k in _DEVICE_IDENTITY_KEYS}
 
+    sign_in_before = _sign_in_settings()
+
     restored = 0
     settings_dest = (data_dir / "settings.json").resolve()
     db_dest = (data_dir / _DB_NAME).resolve()
@@ -968,11 +986,12 @@ def _apply_restore(zip_bytes: bytes) -> dict:
         "secrets_preserved": secrets_preserved,
         "identity_kept": identity_kept,
         "snapshot": str(snapshot) if snapshot else "",
+        "sign_in_changed": _sign_in_settings() != sign_in_before,
     }
 
 
 @router.post("/restore")
-async def restore_backup(file: UploadFile = File(...),
+async def restore_backup(request: Request, file: UploadFile = File(...),
                          restore_password: str = Form("")):
     """Restore Pantry Raider app data from an uploaded backup zip.
 
@@ -994,7 +1013,14 @@ async def restore_backup(file: UploadFile = File(...),
     if not zip_bytes:
         raise HTTPException(400, "No file was uploaded.")
     # The restore copies and rewrites files on disk; keep it off the event loop.
-    return await run_in_threadpool(_restore_zip, zip_bytes)
+    result = await run_in_threadpool(_restore_zip, zip_bytes)
+    if result.pop("sign_in_changed", False):
+        # The backup brought another password, passkey list or linked
+        # account: browsers signed in under the old ones stop here. The one
+        # that ran the restore stays in.
+        from ..services import auth_state
+        await run_in_threadpool(auth_state.sign_out_others, request.session)
+    return result
 
 
 @router.post("/backup/remote")

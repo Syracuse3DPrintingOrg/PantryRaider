@@ -69,6 +69,29 @@ def test_qr_rejects_non_http_url(qr_client):
     assert "/ui/add" in r.text
 
 
+def test_qr_url_is_escaped_in_the_svg(qr_client):
+    # The URL is caller text: it has to land in the SVG as text, never as
+    # markup, and the image has to stay well-formed XML.
+    import xml.etree.ElementTree as ET
+
+    url = 'http://x/" onload="a()"><script>b()</script><g x="'
+    r = qr_client.get("/ui/qr", params={"url": url})
+    assert r.status_code == 200
+    assert "<script>" not in r.text
+    root = ET.fromstring(r.text)
+    assert root.attrib["aria-label"] == url
+    assert "onload" not in root.attrib
+    tags = {el.tag.rsplit("}", 1)[-1] for el in root.iter()}
+    assert "script" not in tags
+    title = next(el for el in root.iter() if el.tag.rsplit("}", 1)[-1] == "title")
+    assert title.text == url
+
+
+def test_qr_is_sandboxed_when_opened_as_a_page(qr_client):
+    r = qr_client.get("/ui/qr")
+    assert r.headers["content-security-policy"].startswith("sandbox")
+
+
 # --- phone_base_url: pick an address a phone can actually reach (75ak) -------
 
 def _phone_base_url():

@@ -37,7 +37,7 @@ defined in `service/app/config.py`:
 ### Switching a Pi Hosted appliance to satellite duty
 
 A `pi_hosted` appliance can later become a satellite of a bigger server without
-reflashing. In Settings under Advanced, "Run as a satellite" takes the
+reflashing. In Settings under Advanced, "Satellite mode" takes the
 main server's URL and API key, pauses the local Grocy and Mealie containers
 (their data stays on the SD card, nothing is deleted), and flips the device to
 `pi_remote`: the kiosk and Stream Deck keep working, now backed by the main
@@ -152,10 +152,10 @@ unattended pull cannot move you onto a breaking release.
 |---------|-------|-----|------|
 | Pantry Raider | `ghcr.io/syracuse3dprintingorg/pantryraider` | `${PANTRYRAIDER_TAG}`, or the older `${FOODASSISTANT_TAG}` (default `latest`) | 9284 |
 | Grocy | `lscr.io/linuxserver/grocy` | `v4.7.1-ls346` | 9383 |
-| Mealie | `ghcr.io/mealie-recipes/mealie` | `v3.29.0` | 9285 |
-| Ollama | `ollama/ollama` | `0.40.10` | 11434 (this device only) |
-| Watchtower (server only) | `ghcr.io/nicholas-fedor/watchtower` | `1.23.2` | none |
-| Beszel hub and agent | `henrygd/beszel`, `henrygd/beszel-agent` | `0.21.1` (same tag for both) | 8090 |
+| Mealie | `ghcr.io/mealie-recipes/mealie` | `v3.33.0` | 9285 |
+| Ollama | `ollama/ollama` | `0.40.22` | 11434 (this device only) |
+| Watchtower (server only) | `ghcr.io/nicholas-fedor/watchtower` | `1.25.0` | none |
+| Beszel hub and agent | `henrygd/beszel`, `henrygd/beszel-agent` | `0.21.2` (same tag for both) | 8090 |
 | CUPS (server compose) | `olbat/cupsd` | pinned by digest | none (a private network and a shared socket) |
 
 The bundled Ollama answers only on the device itself. Pantry Raider runs on the

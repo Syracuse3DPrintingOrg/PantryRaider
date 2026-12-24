@@ -23,7 +23,7 @@
     font-weight: 500;
     margin-left: auto;
     padding: 0.15rem 0.5rem;
-    border-radius: 999px;
+    border-radius: 4px;
     background: rgba(255,255,255,0.15);
   }
   .panel-body {
@@ -75,7 +75,7 @@
   .expiry-badge {
     font-size: 0.72rem;
     padding: 0.15rem 0.45rem;
-    border-radius: 999px;
+    border-radius: 4px;
     white-space: nowrap;
     font-weight: 500;
   }
@@ -258,6 +258,15 @@
         <button type="button" class="btn-close" aria-label="Close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label fw-semibold" for="editAmount">Amount</label>
+          <div class="input-group">
+            <input type="number" class="form-control" id="editAmount" min="0" step="any"
+                   inputmode="decimal" aria-describedby="editAmountUnit editAmountHelp">
+            <span class="input-group-text" id="editAmountUnit"></span>
+          </div>
+          <div class="form-text" id="editAmountHelp">Fixes the count. It is not logged as used or thrown out.</div>
+        </div>
         <div class="mb-3">
           <label class="form-label fw-semibold" for="editCategory">Category</label>
           <select class="form-select" id="editCategory" aria-describedby="editCategoryHelp">

@@ -24,7 +24,6 @@ What is kept where:
 """
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import re
@@ -35,6 +34,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .state_lock import state_write_lock
+from .wakeup import Wakeup
 from .state_writer import StateWriter
 
 SERVER_ID = "server"
@@ -75,6 +75,10 @@ _pages: dict[str, tuple[float, str]] = {}
 PAGE_SECONDS = 90.0
 # sha256(ticket) -> (screen id, monotonic expiry, opens the whole interface)
 _tickets: dict[str, tuple[str, float, bool]] = {}
+
+
+# Set whenever an event is queued for a screen; held polls wait on it.
+_changed = Wakeup()
 
 
 def _state_file() -> Path:
@@ -386,6 +390,7 @@ def send(screen_id: str, event: dict) -> dict | None:
         queue.append(clean)
         cutoff = now - _EVENT_TTL
         queue[:] = [e for e in queue if e["ts"] >= cutoff][-_MAX_EVENTS:]
+    _changed.notify()
     return _summary(screen)
 
 
@@ -471,6 +476,7 @@ async def wait_for_events(screen_id: str, after_id: int = 0, timeout: float = 25
     except (TypeError, ValueError):
         after = 0
     while True:
+        seen = _changed.count()
         result = poll(screen_id, after)
         now = time.monotonic()
         behind = after < 999999999 and result["last_id"] < after
@@ -483,7 +489,9 @@ async def wait_for_events(screen_id: str, after_id: int = 0, timeout: float = 25
                     return result
             except Exception:
                 is_gone = None
-        await asyncio.sleep(0.05)
+        # An event queued for any screen wakes this at once; the tick only
+        # notices a tablet that has gone.
+        await _changed.wait(min(0.5, max(0.0, deadline - now)), seen)
 
 
 # --- Signing a screen's web view in -----------------------------------------

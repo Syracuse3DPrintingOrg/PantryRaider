@@ -97,8 +97,24 @@ def test_an_existing_version_is_not_pushed_but_is_still_attested():
 
 def test_the_publish_jobs_stay_gated_on_the_public_repo():
     jobs = _load(PUBLISH)["jobs"]
-    assert jobs["build-and-push"]["if"] == PUBLIC_GATE
+    assert jobs["build-and-push"]["if"].startswith(PUBLIC_GATE + " && ")
     assert jobs["test"]["if"] == PUBLIC_GATE
+
+
+def test_an_image_is_only_published_from_main_or_a_release_tag():
+    """A manual run can start from any branch, and the image tags include the
+    branch name, so the build job names the refs it publishes from."""
+    gate = _load(PUBLISH)["jobs"]["build-and-push"]["if"]
+    assert ("(github.ref == 'refs/heads/main' || "
+            "startsWith(github.ref, 'refs/tags/v'))") in gate
+
+
+def test_a_release_image_is_never_built_on_an_overridden_base():
+    steps = _load(WORKFLOWS / "release-image.yml")["jobs"]["build-image"]["steps"]
+    download = next(s for s in steps if "PIOS_OVERRIDE" in (s.get("env") or {}))
+    script = download["run"]
+    refusal = script.index('[ "${GITHUB_REF_TYPE}" = "tag" ] && [ -n "${PIOS_OVERRIDE}" ]')
+    assert refusal < script.index("curl ")
 
 
 # --- The decide script, run with stand-in git and docker ---

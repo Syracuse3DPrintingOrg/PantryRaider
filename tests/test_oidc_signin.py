@@ -375,3 +375,37 @@ def test_unlink(client, provider):
     assert r.status_code == 200 and not r.json()["linked"]
     _sign_out(client)
     assert "auth/oidc/start" not in client.get("/ui/login").text
+
+
+def _second_browser(client):
+    """Another signed-in browser on the same kitchen."""
+    other = TestClient(client.app, base_url=_ORIGIN)
+    _password_sign_in(other)
+    assert _signed_in(other)
+    return other
+
+
+def test_unlinking_signs_every_other_browser_out(client, provider):
+    """The linked account may be the one that was taken over: cutting it off
+    has to end the sessions it opened, as removing a passkey does."""
+    _link(client, provider)
+    other = _second_browser(client)
+    client.post("/setup/oidc/unlink")
+    assert not _signed_in(other)
+    assert _signed_in(client)
+
+
+def test_a_new_client_id_signs_every_other_browser_out(client, provider):
+    _link(client, provider)
+    other = _second_browser(client)
+    client.post("/setup/oidc/config", json={"issuer": _ISSUER, "client_id": "other-client",
+                                            "client_secret": "", "name": ""})
+    assert not _signed_in(other)
+    assert _signed_in(client)
+
+
+def test_saving_the_same_provider_keeps_other_browsers(client, provider):
+    _link(client, provider)
+    other = _second_browser(client)
+    _configure(client)
+    assert _signed_in(other)

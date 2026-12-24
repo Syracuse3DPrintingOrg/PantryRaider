@@ -13,7 +13,8 @@ from ..models.food import ImportRequest, FoodItem, FoodItemOverride
 from ..services import best_by_provenance
 from ..services import defaults as defaults_service
 from ..services.defaults import apply_defaults
-from ..services.grocy import GrocyClient, GrocyError, error_payload
+from ..services.grocy import GrocyClient, GrocyError, error_payload, size_label
+from ..services.package_size import not_a_size, parse_size
 from ..storage_categories import category_keys
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
@@ -64,6 +65,20 @@ def _apply_override(item: FoodItem, override: FoodItemOverride) -> FoodItem:
         # guess, so the provenance must not still claim it.
         data["best_by_source"] = "manual"
     return FoodItem(**data)
+
+
+@router.get("/size")
+async def read_size(text: str = ""):
+    """What a size typed on the Add page means, read as it is typed, so one
+    that names no weight or volume is pointed out in its box instead of
+    being dropped at import. Blank is no size."""
+    typed = text.strip()
+    if not typed:
+        return {"package_size": None, "package_unit": None, "size": ""}
+    size = parse_size(typed)
+    if size is None:
+        raise HTTPException(422, not_a_size(typed))
+    return {"package_size": size[0], "package_unit": size[1], "size": size_label(*size)}
 
 
 @router.post("/import")
@@ -234,6 +249,42 @@ async def edit_item(product_id: int, body: EditRequest):
                 from_location_id=body.from_location_id,
                 from_best_before_date=body.from_best_before_date)
         return await grocy.edit_product(product_id, body.category, bbd)
+    except GrocyError as e:
+        raise HTTPException(_ROW_STATUS.get(e.kind, 500), str(e))
+    except Exception as e:
+        raise HTTPException(500, str(e))
+
+
+class AmountRequest(BaseModel):
+    # How much the row holds after the change, in the product's stock unit.
+    amount: float
+    # The row: one place, or one best-by date in one place (YYYY-MM-DD, or
+    # "none" for stock without a date); neither is the whole product.
+    location_id: int | None = None
+    best_before_date: str | None = None
+    # What the page showed for the row, so a row changed since is left alone.
+    expected_amount: float | None = None
+
+
+@router.post("/amount/{product_id}")
+async def set_amount(product_id: int, body: AmountRequest):
+    """Correct how much of a product one Inventory row holds.
+
+    Grocy books the difference as an inventory correction, not as eaten or
+    thrown out (GrocyClient.correct_stock_amount)."""
+    if not math.isfinite(body.amount) or body.amount < 0:
+        raise HTTPException(422, "amount must be 0 or more")
+    if body.best_before_date is not None:
+        problem = _best_by_scope_error(body.best_before_date, body.location_id,
+                                       "best_before_date", "location_id")
+        if problem:
+            raise HTTPException(422, problem)
+    grocy = GrocyClient()
+    try:
+        return await grocy.correct_stock_amount(
+            product_id, body.amount, location_id=body.location_id,
+            best_before_date=body.best_before_date,
+            expected_amount=body.expected_amount)
     except GrocyError as e:
         raise HTTPException(_ROW_STATUS.get(e.kind, 500), str(e))
     except Exception as e:

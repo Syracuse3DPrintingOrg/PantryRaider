@@ -18,7 +18,7 @@ from .services.diagnostics import configure_console_logging
 from .services import pairing as pairing_svc
 from .services import access, auth_state, credentials, lan, local_agents, sessions, upstream
 from .services import setup_code as setup_code_svc
-from .routers import analyze, defaults, inventory, expiring, ui, setup, pending, mealie, admin, qr, tunnel, grocy, satellite, proxy, devices, current_recipe, events, action_items, nutrition, audit, affiliate, printing, cook_wizard, recipes, gadgets, pairing, ha, cub, kiosk_status, receipt
+from .routers import analyze, api_docs, defaults, inventory, expiring, ui, setup, pending, mealie, admin, qr, tunnel, grocy, satellite, proxy, devices, current_recipe, events, action_items, nutrition, audit, affiliate, printing, cook_wizard, recipes, gadgets, pairing, ha, cub, kiosk_status, receipt
 from .routers import credentials as credentials_router
 from .routers import kiosk_launch
 from .routers import auth_oidc
@@ -616,6 +616,11 @@ app = FastAPI(
     description="Food spoilage tracker with LLM-powered photo import and Grocy integration",
     version=APP_VERSION,
     lifespan=lifespan,
+    # The built-in /docs and /redoc pages need a CDN, which the CSP refuses
+    # and an offline kitchen cannot reach. routers/api_docs.py draws the
+    # reference from the app's own routes instead.
+    docs_url=None,
+    redoc_url=None,
 )
 
 
@@ -1511,7 +1516,7 @@ def require_pin(request: Request):
     if (path in ("/ui/pin", "/ui/pin/verify", "/ui/login") or _is_static(path)
             or path in _ACCESS_SETUP_EXEMPT):
         return None
-    if request.session.get("pin_ok"):
+    if settings.pin_unlocked(request.session):
         return None
     if settings.kiosk_readonly_when_locked:
         if request.method == "GET":
@@ -1775,11 +1780,18 @@ class CachedStaticFiles(StaticFiles):
 
 app.mount("/static", CachedStaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
+# The routes every open page polls go first: a request is matched against
+# the routes in order, and Settings alone adds over a hundred ahead of these.
+app.include_router(kiosk_status.router)
+app.include_router(events.router)
+app.include_router(current_recipe.timers_router)
+app.include_router(status_icons_router.router)
 app.include_router(setup.router)
 app.include_router(admin.router)
 app.include_router(pending.router)
 app.include_router(grocy.router)
 app.include_router(mealie.router)
+app.include_router(api_docs.router)
 app.include_router(analyze.router)
 app.include_router(defaults.router)
 app.include_router(inventory.router)
@@ -1793,8 +1805,6 @@ app.include_router(proxy.router)
 app.include_router(proxy.admin_router)
 app.include_router(devices.router)
 app.include_router(current_recipe.recipe_router)
-app.include_router(current_recipe.timers_router)
-app.include_router(events.router)
 app.include_router(action_items.router)
 app.include_router(nutrition.router)
 app.include_router(audit.router)
@@ -1806,7 +1816,6 @@ app.include_router(gadgets.router)
 app.include_router(pairing.router)
 app.include_router(ha.router)
 app.include_router(cub.router)
-app.include_router(kiosk_status.router)
 app.include_router(receipt.router)
 app.include_router(credentials_router.router)
 app.include_router(kiosk_launch.router)
@@ -1814,7 +1823,6 @@ app.include_router(setup_code_router.router)
 app.include_router(security_router.router)
 app.include_router(screens_router.router)
 app.include_router(screens_router.pages)
-app.include_router(status_icons_router.router)
 
 
 @app.get("/")

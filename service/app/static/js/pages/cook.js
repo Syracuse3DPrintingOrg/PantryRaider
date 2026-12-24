@@ -372,7 +372,7 @@ function actions(s, tier) {
     // cooked straight away (set as the Current Recipe) without first saving
     // it to Mealie (FoodAssistant-wqef).
     btns.push(`<button class="btn btn-sm btn-outline-primary" data-on-click="cookExternal(${idArg}, ${srcArg}, false, this)"
-      title="Make this the Current Recipe (no need to save it first)"><i class="bi bi-fire me-1"></i>Cook</button>`);
+      title="Start cooking this recipe (no need to save it first)"><i class="bi bi-fire me-1"></i>Cook</button>`);
     btns.push(`<button class="btn btn-sm btn-outline-secondary pr-tablet-hide" data-on-click="cookExternal(${idArg}, ${srcArg}, true, this)"
       title="Add as another concurrent recipe (appetizer, dessert...)"><i class="bi bi-plus-lg me-1"></i>Add course</button>`);
     // Plain Save is always offered so saving never forces a shopping-list edit;
@@ -386,7 +386,7 @@ function actions(s, tier) {
     }
   } else {
     btns.push(`<button class="btn btn-sm btn-outline-primary" data-on-click="cookThis(${slugArg}, this)"
-      title="Make this the Current Recipe"><i class="bi bi-fire me-1"></i>Cook</button>`);
+      title="Start cooking this recipe"><i class="bi bi-fire me-1"></i>Cook</button>`);
     btns.push(`<button class="btn btn-sm btn-outline-secondary pr-tablet-hide" data-on-click="addCourse(${slugArg}, this)"
       title="Add as another concurrent recipe (appetizer, dessert...)"><i class="bi bi-plus-lg me-1"></i>Add course</button>`);
     btns.push(`<button class="btn btn-sm btn-outline-primary" data-on-click="openPlan(${PR.escAttrJs(String(s.id ?? ''))}, ${PR.escAttrJs(s.name)})"

@@ -68,6 +68,10 @@ _READING_TTL = 90
 # How long a discovered-but-unconfigured device stays in the payload after
 # its last advertisement.
 _DISCOVERED_TTL = 120
+# The most discovered devices kept at once. Every Bluetooth transmitter in
+# range lands in the list, and an address can be made up, so the list has a
+# ceiling: past it the ones heard longest ago go first.
+_DISCOVERED_MAX = 256
 # Reconnect backoff bounds for the per-device connection tasks.
 _BACKOFF_MIN = 5
 _BACKOFF_MAX = 60
@@ -105,6 +109,21 @@ _SCANNER_BACKOFF_MAX = 60
 
 def _norm_id(value: str) -> str:
     return str(value or "").strip().upper()
+
+
+def prune_discovered(discovered: dict, now: float,
+                     ttl: float = _DISCOVERED_TTL,
+                     limit: int = _DISCOVERED_MAX) -> None:
+    """Drop discovered devices not heard from within ``ttl`` seconds, then
+    the ones heard longest ago until at most ``limit`` remain. In place."""
+    for key in [k for k, d in discovered.items()
+                if now - d.get("ts", 0) > ttl]:
+        discovered.pop(key, None)
+    extra = len(discovered) - limit
+    if extra > 0:
+        oldest = sorted(discovered, key=lambda k: discovered[k].get("ts", 0))
+        for key in oldest[:extra]:
+            discovered.pop(key, None)
 
 
 class Daemon:
@@ -277,6 +296,7 @@ class Daemon:
     def _snapshot(self) -> dict:
         now = time.time()
         fresh = [dict(r) for r in self.readings.values() if now - r.get("ts", 0) <= _READING_TTL]
+        prune_discovered(self.discovered, now)
         seen = [
             {k: v for k, v in d.items() if k != "ts"}
             for d in self.discovered.values()
@@ -628,6 +648,8 @@ class Daemon:
         if kind:
             entry["kind"] = kind
         self.discovered[dev_id] = entry
+        if len(self.discovered) > _DISCOVERED_MAX:
+            prune_discovered(self.discovered, entry["ts"])
 
     def _on_advertisement(self, device, adv) -> None:
         try:

@@ -34,7 +34,7 @@ from datetime import datetime
 
 import httpx
 
-from . import gadgets
+from . import gadgets, tls
 
 log = logging.getLogger(__name__)
 
@@ -493,7 +493,7 @@ async def poll_once(client: httpx.AsyncClient | None = None,
     headers = {"Authorization": f"Bearer {token}"}
     own_client = client is None
     if own_client:
-        client = httpx.AsyncClient(timeout=8.0)
+        client = httpx.AsyncClient(timeout=8.0, verify=tls.default_context())
 
     async def _get_state(entity_id: str) -> dict | None:
         try:
@@ -545,7 +545,7 @@ async def list_temperature_entities(client: httpx.AsyncClient | None = None) -> 
         return []
     own_client = client is None
     if own_client:
-        client = httpx.AsyncClient(timeout=8.0)
+        client = httpx.AsyncClient(timeout=8.0, verify=tls.default_context())
     try:
         r = await client.get(f"{base}/api/states",
                              headers={"Authorization": f"Bearer {token}"})
@@ -583,7 +583,7 @@ async def list_hygro_entities(client: httpx.AsyncClient | None = None
         return [], []
     own_client = client is None
     if own_client:
-        client = httpx.AsyncClient(timeout=8.0)
+        client = httpx.AsyncClient(timeout=8.0, verify=tls.default_context())
     try:
         r = await client.get(f"{base}/api/states",
                              headers={"Authorization": f"Bearer {token}"})

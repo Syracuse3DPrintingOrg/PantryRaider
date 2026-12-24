@@ -89,3 +89,64 @@ else
 fi
 chmod +x "$PUSH_HOOK"
 chmod +x "$REPO_ROOT/scripts/git-hooks/pre-push-public-guard"
+
+# --- attribution check: no AI attribution in commit messages, and no personal
+# address as the commit identity. commit-msg checks each new message; pre-push
+# checks every commit being pushed (including ones made with --no-verify). ---
+ATTR_BEGIN="# --- BEGIN PANTRY RAIDER ATTRIBUTION CHECK ---"
+ATTR_END="# --- END PANTRY RAIDER ATTRIBUTION CHECK ---"
+
+MSG_HOOK="$HOOKS_DIR/commit-msg"
+if [ -f "$MSG_HOOK" ] && grep -qF "$ATTR_BEGIN" "$MSG_HOOK"; then
+  echo "attribution check already installed in $MSG_HOOK"
+else
+  if [ ! -f "$MSG_HOOK" ]; then
+    printf '%s\n' '#!/usr/bin/env sh' > "$MSG_HOOK"
+  fi
+  cat >> "$MSG_HOOK" <<EOF
+
+$ATTR_BEGIN
+# Managed by scripts/install-git-hooks.sh.
+_pr_check="\$(git rev-parse --show-toplevel)/scripts/attribution-check.sh"
+if [ -f "\$_pr_check" ]; then
+  bash "\$_pr_check" --commit-msg "\$1" || exit \$?
+  bash "\$_pr_check" --identity || exit \$?
+fi
+$ATTR_END
+EOF
+  echo "installed attribution check into $MSG_HOOK"
+fi
+chmod +x "$MSG_HOOK"
+
+# In pre-push it goes right after the public push guard (which hands the
+# pushed refs on through stdin), and keeps its own copy of stdin for the
+# hooks after it.
+if grep -qF "$ATTR_BEGIN" "$PUSH_HOOK"; then
+  echo "attribution check already installed in $PUSH_HOOK"
+else
+  attr_block="$(mktemp)"
+  cat > "$attr_block" <<EOF
+$ATTR_BEGIN
+# Managed by scripts/install-git-hooks.sh.
+_pr_check="\$(git rev-parse --show-toplevel)/scripts/attribution-check.sh"
+if [ -f "\$_pr_check" ]; then
+  _pr_refs="\$(mktemp)" || exit 1
+  cat > "\$_pr_refs"
+  bash "\$_pr_check" --pre-push "\$@" < "\$_pr_refs" || { _pr_rc=\$?; rm -f "\$_pr_refs"; exit \$_pr_rc; }
+  exec < "\$_pr_refs"
+  rm -f "\$_pr_refs"
+fi
+$ATTR_END
+EOF
+  tmp="$(mktemp "$HOOKS_DIR/.pre-push.XXXXXX")"
+  awk -v end="$PUSH_END" -v blockfile="$attr_block" '
+    { print }
+    $0 == end { while ((getline line < blockfile) > 0) print line }
+  ' "$PUSH_HOOK" > "$tmp"
+  cat "$tmp" > "$PUSH_HOOK"
+  rm -f "$tmp" "$attr_block"
+  echo "installed attribution check into $PUSH_HOOK"
+fi
+if [ -f "$REPO_ROOT/scripts/attribution-check.sh" ]; then
+  chmod +x "$REPO_ROOT/scripts/attribution-check.sh"
+fi

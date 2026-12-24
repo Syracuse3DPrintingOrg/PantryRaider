@@ -12,15 +12,15 @@ permissions:
 jobs:
   pytest:
     runs-on: ubuntu-latest
-    # 3.12 only, and on purpose. This job pins the MINIMAL import-time floor
+    # 3.15 only, and on purpose. This job pins the MINIMAL import-time floor
     # (the hand-picked list below), while ci.yml installs the pinned
-    # service/requirements.txt across 3.11 and 3.12. Two different questions:
+    # service/requirements.txt across 3.11, 3.13 and 3.15. Two different questions:
     # "does the app still import with almost nothing installed" and "does the
     # shipped dependency set work on both interpreters".
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12"]
+        python-version: ["3.15"]
     # The app creates its data dir at import time (database.py). The default
     # /app/data is not writable on the runner, so point it at a writable path.
     env:
@@ -52,11 +52,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      # 3.12 is what cloud/Dockerfile runs, so CI matches production.
-      - name: Set up Python 3.12
+      # 3.15 is what cloud/Dockerfile runs, so CI matches production.
+      - name: Set up Python 3.15
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15"
 
       # The Forager suite is self-contained: in-memory SQLite and a stubbed AI
       # upstream, no Postgres and no network. The tests call asyncio.run
@@ -117,10 +117,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - name: Set up Python 3.12
+      - name: Set up Python 3.15
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15"
 
       # The mock stack boots the real app as a uvicorn subprocess, so this job
       # needs the full pinned stack, not the import-time floor the pytest job

@@ -79,6 +79,13 @@
     // blanked panel); resume the clock when it comes back.
     if (document.hidden) { reset(); return; }
     if (Date.now() - last >= seconds * 1000) {
+      // A page holding work that is not saved yet (scanned items waiting to
+      // be imported, a recipe being typed, changed settings) is never left
+      // on a timer. Each such page adds a check to window.PRUnsaved.
+      var checks = window.PRUnsaved || [];
+      for (var c = 0; c < checks.length; c++) {
+        try { if (checks[c]()) { reset(); return; } } catch (e) {}
+      }
       var dest = safeHref(home);
       if (dest) window.location.href = dest;
     }

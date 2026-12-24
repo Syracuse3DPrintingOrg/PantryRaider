@@ -2,6 +2,7 @@
 import io
 import re
 from urllib.parse import urlsplit
+from xml.sax.saxutils import escape, quoteattr
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
@@ -104,17 +105,25 @@ def qr_code(request: Request, url: str = "") -> Response:
         svg_text,
         count=1,
     )
+    # The URL is text from the request, so it goes in escaped: as an
+    # attribute value and as element text.
     svg_text = svg_text.replace(
         "<svg ",
-        f'<svg aria-label="{url}" ',
+        f"<svg aria-label={quoteattr(url)} ",
         1,
     )
     insert_at = svg_text.index(">", svg_text.index("<svg ")) + 1
     # White background ensures the code is scannable on dark themes.
     svg_text = (
         svg_text[:insert_at]
-        + f"<title>{url}</title><rect width='100%' height='100%' fill='white'/>"
+        + f"<title>{escape(url)}</title><rect width='100%' height='100%' fill='white'/>"
         + svg_text[insert_at:]
     )
 
-    return Response(content=svg_text.encode("utf-8"), media_type="image/svg+xml")
+    # The code is only ever shown in an <img>. Opened on its own it is a
+    # document, so it is sandboxed and can run nothing.
+    return Response(
+        content=svg_text.encode("utf-8"),
+        media_type="image/svg+xml",
+        headers={"Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'"},
+    )

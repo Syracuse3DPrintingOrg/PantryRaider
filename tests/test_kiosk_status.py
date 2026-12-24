@@ -133,7 +133,16 @@ def test_fields_come_from_the_same_sources_as_the_individual_endpoints(client, m
     consolidated poll reads the same state, not a parallel copy."""
     _server(monkeypatch)
     j = client.get("/kiosk/status?expiring=1&scanner=1").json()
-    assert j["timers"] == client.get("/timers").json()
+
+    def _steady(timers):
+        # remaining_seconds is worked out at each request, so a timer that is
+        # running (another test can leave one behind) ticks between the two
+        # reads. The deadline it comes from is the same in both.
+        return {k: ([{f: v for f, v in t.items() if f != "remaining_seconds"}
+                     for t in val] if isinstance(val, list) else val)
+                for k, val in timers.items()}
+
+    assert _steady(j["timers"]) == _steady(client.get("/timers").json())
     assert j["scanner_mode"] == client.get("/pending/scanner-mode").json()
     assert j["counts"]["pending"] == client.get("/pending/count").json()["count"]
     assert j["counts"]["actions"] == client.get("/action-items/count").json()["count"]
@@ -754,12 +763,12 @@ def test_a_quiet_grocy_cannot_hold_back_the_start_page_poll(monkeypatch, tmp_pat
     async def pending_count(request, db):
         return {"count": 3}
 
-    async def count_items(request, db):
+    async def count_stored(db):
         return {"count": 2}
 
     monkeypatch.setattr(ex, "get_expiring_count", quiet_grocy)
     monkeypatch.setattr(pd, "pending_count", pending_count)
-    monkeypatch.setattr(ai, "count_items", count_items)
+    monkeypatch.setattr(ai, "count_stored", count_stored)
 
     out = asyncio.run(asyncio.wait_for(ks._gather_local(
         None, 999999999, want_expiring=True, want_scanner=False, admin=False,
@@ -902,3 +911,25 @@ def test_a_poll_that_never_answers_cannot_freeze_the_loop():
     # an answered request's deadline is cleared rather than firing later.
     assert res["painted"] >= 1
     assert res["answered_then_aborted"] == 0
+
+
+def test_the_inbox_count_never_waits_on_its_grocy_refresh(client, monkeypatch):
+    """The once-a-minute refresh of the inbox reads Grocy. It runs beside the
+    status poll: with Grocy hung, the poll still answers at once with the
+    stored count (FoodAssistant-ts2r6.3)."""
+    _server(monkeypatch)
+    from app.routers import action_items as ai
+    started = []
+
+    async def hung(db):
+        started.append(1)
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(ai, "_maybe_refresh", hung)
+    monkeypatch.setattr(ai, "_last_refresh", 0.0)
+    monkeypatch.setattr(ai, "_refresh_task", None)
+    t0 = time.perf_counter()
+    j = client.get("/kiosk/status").json()
+    assert time.perf_counter() - t0 < 5
+    assert isinstance(j["counts"]["actions"], int)
+    assert started == [1]

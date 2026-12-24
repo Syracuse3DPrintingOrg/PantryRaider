@@ -119,46 +119,32 @@ def test_a_paired_flow_finishes_while_a_discovered_card_waits(flow_module):
     assert flow.unique_id_calls == [("dev-1", False)]
 
 
-def test_a_discovery_does_not_move_a_working_entry_to_an_address_that_fails(flow_module):
-    m = flow_module
-    entry = _Entry("dev-1", "pantry-server", 8000)
-    flow = _flow(m, [entry], _StateClient(m.PantryRaiderConnectionError("refused")))
-    info = types.SimpleNamespace(host="172.28.0.2", port=9284,
-                                 properties={"device_id": "dev-1", "hostname": "Kitchen"})
-    with pytest.raises(_AbortFlow):
-        asyncio.run(flow.async_step_zeroconf(info))
-    assert entry.data["host"] == "pantry-server" and entry.data["port"] == 8000
-    assert flow.abort_updates == [None]
-    # The announced address was tried with the entry's own key.
-    assert flow.clients == [("172.28.0.2", 9284, "entry-key")]
-
-
-def test_a_discovery_moves_an_entry_when_the_new_address_is_the_same_install(flow_module):
-    m = flow_module
-    entry = _Entry("dev-1", "192.168.1.20", 9284)
-    flow = _flow(m, [entry], _StateClient({"device_id": "dev-1"}))
-    info = types.SimpleNamespace(host="192.168.1.31", port=9284,
-                                 properties={"device_id": "dev-1"})
-    with pytest.raises(_AbortFlow):
-        asyncio.run(flow.async_step_zeroconf(info))
-    assert entry.data["host"] == "192.168.1.31"
-
-
 @pytest.mark.parametrize("answer", [
+    {"device_id": "dev-1"},
     {"device_id": "someone-else"},
     "auth",
+    "refused",
 ])
-def test_a_discovery_leaves_the_entry_when_the_address_is_not_confirmed(flow_module, answer):
+def test_a_discovery_never_moves_an_entry_or_sends_its_key(flow_module, answer):
+    """An announcement is a claim anyone on the network can make, and the
+    device id in it is public. Whatever the announced address would answer,
+    the entry stays where it is and its key is not sent there."""
     m = flow_module
     if answer == "auth":
         answer = m.PantryRaiderAuthError("401")
+    elif answer == "refused":
+        answer = m.PantryRaiderConnectionError("refused")
+    client = _StateClient(answer)
     entry = _Entry("dev-1", "192.168.1.20", 9284)
-    flow = _flow(m, [entry], _StateClient(answer))
+    flow = _flow(m, [entry], client)
     info = types.SimpleNamespace(host="192.168.1.31", port=9284,
-                                 properties={"device_id": "dev-1"})
+                                 properties={"device_id": "dev-1", "hostname": "Kitchen"})
     with pytest.raises(_AbortFlow):
         asyncio.run(flow.async_step_zeroconf(info))
-    assert entry.data["host"] == "192.168.1.20"
+    assert entry.data["host"] == "192.168.1.20" and entry.data["port"] == 9284
+    assert flow.abort_updates == [None]
+    assert flow.clients == []
+    assert client.calls == 0
 
 
 def test_a_discovery_at_the_known_address_asks_nothing(flow_module):

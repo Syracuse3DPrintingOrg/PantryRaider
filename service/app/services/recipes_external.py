@@ -141,6 +141,9 @@ def _expire_cache() -> None:
     if time.time() - _cache_at > _CACHE_TTL:
         _search_cache = {}
         _recipe_cache = {}
+        # Start the clock again, so the next hour is counted from the first
+        # entry stored after this, not from the first one ever stored.
+        _cache_at = 0.0
 
 
 def _touch_cache() -> None:

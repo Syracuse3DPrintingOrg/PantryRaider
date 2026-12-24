@@ -25,7 +25,9 @@ NOT_NAV_TARGETS = {"ui/login", "ui/pin", "ui/getting-ready", "setup/calibrate/to
                    # The pages a tablet or wall screen shows. Such a screen is
                    # sent there by page name (services/screens.page_path); a
                    # kitchen display has its own recipe and timer pages.
-                   "screen/", "screen/recipe", "screen/timers", "screen/cook"}
+                   "screen/", "screen/recipe", "screen/timers", "screen/cook",
+                   # The API reference: an admin's page, never a kitchen screen's.
+                   "docs"}
 
 
 def _html_get_routes() -> set[str]:
@@ -123,3 +125,30 @@ def test_navigate_route_maps_a_bare_name_to_its_page(client):
     assert r.status_code == 200 and r.json()["path"] == "ui/expiring"
     ev = client.get("/events/poll?since=0").json()["events"][-1]
     assert ev["type"] == "navigate" and ev["path"] == "ui/expiring"
+
+
+def test_nav_labels_are_short_names_not_sentences():
+    """A menu entry is the page's name: a noun or two, no punctuation that
+    starts an explanation. The explanation goes in help text on the page."""
+    from app.navigation import NAV_TABS
+    for tab in NAV_TABS:
+        label = tab["label"]
+        assert len(label) <= 24, label
+        assert len(label.split()) <= 3, label
+        assert not any(ch in label for ch in "?!:."), label
+
+
+def test_a_page_is_called_by_its_menu_name():
+    """The browser tab says what the menu says."""
+    import re
+    from pathlib import Path
+    from app.navigation import NAV_TABS
+    templates = Path(__file__).parent.parent / "service" / "app" / "templates"
+    pages = {"pending": "pending.html", "cook": "cook.html", "convert": "convert.html",
+             "shop": "shop.html", "camera": "camera.html", "defaults": "defaults.html",
+             "current_recipe": "current-recipe.html", "timetemp": "timers.html"}
+    labels = {t["key"]: t["label"] for t in NAV_TABS}
+    for key, name in pages.items():
+        title = re.search(r"\{% block title %\}(.*?): Pantry Raider", (templates / name).read_text())
+        assert title, name
+        assert title.group(1).replace("&amp;", "&") == labels[key], (name, title.group(1))

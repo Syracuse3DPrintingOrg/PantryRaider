@@ -427,7 +427,7 @@ def _settle_pre_setup_cloud_link(session) -> bool:
 
 
 @router.post("/cloud/unlink")
-async def cloud_unlink():
+async def cloud_unlink(request: Request):
     """Switch this kitchen to self-hosted: forget the Forager link and land in
     a working local state.
 
@@ -463,10 +463,16 @@ async def cloud_unlink():
                                     headers=_cloud_headers())
         except httpx.HTTPError:
             pass
+    was_linked = bool(settings.cloud_instance_token)
     settings.save(cloud_convert_updates(
         settings.vision_provider, settings.enrich_provider,
         settings.tunnel_mode, settings.tunnel_enabled))
     reset_providers()
+    if was_linked:
+        # A session opened by signing in with the Forager account must not
+        # outlive the link, the same as a removed passkey.
+        from ...services import auth_state
+        auth_state.sign_out_others(request.session)
     return {"ok": True}
 
 

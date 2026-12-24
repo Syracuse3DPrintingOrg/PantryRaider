@@ -21,8 +21,16 @@ bump automatically; install it once per clone:
 scripts/install-git-hooks.sh
 ```
 
-The hook auto-increments the patch number and skips rebases and merges. You do not need to edit the version by hand for an ordinary
+Run it again after every fresh clone: hooks live in the clone, not in the
+repository, so a new clone runs none until the script installs them. The hook auto-increments the patch number and skips rebases and merges. You do not need to edit the version by hand for an ordinary
 change.
+
+The same script installs a commit-msg and a pre-push check
+(`scripts/attribution-check.sh`). Commits here credit people, not tools: a
+co-author trailer naming an AI assistant, a "Generated with" footer or a
+session link is refused, and so is a commit made with a personal address
+instead of GitHub's noreply address. The Attribution workflow runs the same
+check on every push and pull request, including the pull request text.
 
 ## Local Smoke Test
 
@@ -30,7 +38,7 @@ You can verify the app imports cleanly without Docker. Install the minimal
 dependency set and import the app:
 
 ```bash
-pip install fastapi jinja2 itsdangerous pillow python-multipart sqlalchemy pydantic-settings httpx
+pip install fastapi jinja2 itsdangerous pillow python-multipart sqlalchemy pydantic-settings httpx "qrcode[pil]"
 python -c "import sys; sys.path.insert(0,'service'); from app.main import app"
 ```
 

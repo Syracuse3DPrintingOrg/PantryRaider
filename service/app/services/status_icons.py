@@ -32,6 +32,7 @@ import asyncio
 import logging
 import re
 import secrets
+import time
 
 from .ttl_cache import TTLCache
 
@@ -302,9 +303,19 @@ def picker_entity(row) -> dict | None:
 
 _cache = TTLCache(CACHE_SECONDS)
 
+# Every kitchen screen polls this, so a request never waits long on Home
+# Assistant. One read runs at a time, shared by every caller. A caller that
+# has waited WAIT_SECONDS gets the last answer while it is still fresh
+# enough to trust, and after that an empty list: an icon must not stay lit
+# on the word of a Home Assistant that stopped answering.
+WAIT_SECONDS = 2.0
+STALE_SECONDS = 30.0
+_refresh: dict = {"task": None, "last": None, "at": 0.0}
+
 
 def invalidate() -> None:
     _cache.invalidate()
+    _refresh["last"] = None
 
 
 async def active_items() -> dict:
@@ -318,6 +329,21 @@ async def active_items() -> dict:
     hit = _cache.get()
     if hit is not None:
         return hit
+    loop = asyncio.get_running_loop()
+    task = _refresh["task"]
+    if task is None or task.done() or task.get_loop() is not loop:
+        task = _refresh["task"] = loop.create_task(_read(settings, position))
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), WAIT_SECONDS)
+    except asyncio.TimeoutError:
+        last = _refresh["last"]
+        if last is not None and time.monotonic() - _refresh["at"] < STALE_SECONDS:
+            return last
+        return {"enabled": True, "position": position, "items": []}
+
+
+async def _read(settings, position: str) -> dict:
+    """One full read of every source; the answer goes into the cache."""
     items = configured_items(settings)
     states: dict = {}
     thermometers: list = []
@@ -345,4 +371,5 @@ async def active_items() -> dict:
         shown = []
     result = {"enabled": True, "position": position, "items": shown}
     _cache.set(result)
+    _refresh["last"], _refresh["at"] = result, time.monotonic()
     return result

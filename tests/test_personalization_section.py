@@ -184,3 +184,17 @@ def test_settings_search_box_present(client, monkeypatch):
     # The old two-menu Personalization/Settings toggle is gone.
     assert 'data-mgroup=' not in html
     assert "function showSettingsMenu(" not in menu_js
+
+
+def test_settings_search_reads_the_names_the_row_and_panel_macros_draw():
+    """Most settings get their name from the srow and panel macros
+    (.set-row-name, .set-panel-title), so search has to index those, and it
+    outlines the row or panel that matched (FoodAssistant-ts2r6.10)."""
+    menu_js = (Path(__file__).parent.parent / "service" / "app" / "static" / "js"
+               / "setup" / "menu.js").read_text()
+    for cls in (".set-row-name", ".set-row-hint", ".set-panel-title", ".set-panel-desc"):
+        assert cls in menu_js, cls
+    assert "'.set-row', '.set-panel', '.section-card'" in menu_js
+    setup_html = (Path(__file__).parent.parent / "service" / "app" / "templates"
+                  / "setup.html").read_text()
+    assert ".set-row.search-hit" in setup_html and ".set-panel.search-hit" in setup_html

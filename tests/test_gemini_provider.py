@@ -14,6 +14,7 @@ except ImportError:
     _genai_types = types.ModuleType("google.genai.types")
     _genai.Client = lambda *args, **kwargs: types.SimpleNamespace()
     _genai_types.GenerateContentConfig = lambda **kwargs: types.SimpleNamespace(**kwargs)
+    _genai_types.HttpOptions = lambda **kwargs: types.SimpleNamespace(**kwargs)
     _genai.types = _genai_types
     _google.genai = _genai
     sys.modules["google.genai"] = _genai
@@ -95,3 +96,19 @@ async def test_health_check_is_cached_and_reports_failure():
 def test_extra_keys_drop_blanks_and_the_primary():
     p = _provider(_FakeModels(), extra_keys=["", "primary-key", "spare"])
     assert p.extra_keys == ["spare"]
+
+
+def test_the_client_is_built_with_a_request_timeout(monkeypatch):
+    """The SDK waits forever by default, so a stalled connection would hold
+    the scan that asked open with it."""
+    built = {}
+
+    def client(**kwargs):
+        built.update(kwargs)
+        return types.SimpleNamespace()
+
+    monkeypatch.setattr(gemini.genai, "Client", client)
+    GeminiProvider("primary-key", model="gemini-test")
+    assert built["api_key"] == "primary-key"
+    assert built["http_options"].timeout == gemini._REQUEST_TIMEOUT_MS
+    assert 30_000 <= gemini._REQUEST_TIMEOUT_MS <= 300_000

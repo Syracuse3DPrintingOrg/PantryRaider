@@ -163,9 +163,13 @@ async def audit_apply(request: Request):
     counted zero cannot occur, and an expected item that was simply never
     scanned is NEVER written (and never zeroed), because unseen can mean "not
     scanned yet" just as well as "gone". Each counted item whose amount
-    differs from Grocy's has its absolute stock set to the counted amount via
-    set_stock_amount (Grocy books the difference itself). Per-product
-    failures are collected, not fatal: the rest still apply, and the response
+    differs from Grocy's is corrected through correct_stock_amount: in the
+    audited place when the row was read from one place, product-wide
+    otherwise, and only while the stock still matches what the audit read at
+    the start. A row whose stock changed during the count (something was
+    used or bought) is not written: it is reported, and its expected amount
+    is read again so the count can be checked and applied once more.
+    Per-product failures are collected, not fatal: the rest still apply, and the response
     lists what succeeded and what failed with a summary like
     "3 corrected, 1 failed". On a satellite this forwards to the main server,
     the inventory owner, like every other audit call.
@@ -181,15 +185,37 @@ async def audit_apply(request: Request):
     client = GrocyClient()
     applied: list[dict] = []
     failed: list[dict] = []
+    changed: list[dict] = []
     for c in corrections:
         try:
-            await client.set_stock_amount(c["product_id"], c["set_to"])
+            await client.correct_stock_amount(
+                c["product_id"], c["new_amount"], location_id=c["location_id"],
+                expected_amount=c["expected_amount"])
             applied.append({"name": c["name"], "amount": c["counted"],
                             "was": c["expected"]})
         except GrocyError as e:
-            failed.append({"name": c["name"], "error": str(e)})
+            if e.kind == "changed":
+                changed.append(c)
+            else:
+                failed.append({"name": c["name"], "error": str(e)})
         except Exception as e:  # noqa: BLE001 - one bad product must not stop the rest
             failed.append({"name": c["name"], "error": str(e)})
+    if changed:
+        # Show what Grocy holds now, so the count can be checked against it.
+        fresh: dict = {}
+        try:
+            stock = await GrocyClient().get_full_stock()
+            fresh = await run_in_threadpool(
+                audit.refresh_expected, [c["name"] for c in changed], stock)
+        except GrocyError:
+            pass
+        for c in changed:
+            now = fresh.get(c["name"])
+            held = f"it now holds {now:g}, not {c['expected']:g}" if now is not None \
+                else "its stock is not what the audit read at the start"
+            failed.append({"name": c["name"], "error":
+                           f"Stock changed during the count: {held}. Nothing was "
+                           "changed. Check the count and apply again."})
     # Fold the applied amounts back into the session snapshot so the page
     # stops showing (and re-offering) a discrepancy that no longer exists.
     audit.record_corrections(applied)

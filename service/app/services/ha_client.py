@@ -21,6 +21,7 @@ in-memory fallback when data_dir is unwritable).
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -210,19 +211,26 @@ async def get_states(ids) -> dict:
             todo.append(ent)
     if not todo:
         return out
+    async def _one(client, ent):
+        try:
+            return ent, await _fetch_state(client, ent, m)
+        except Exception as exc:  # noqa: BLE001 - one entity never stops the rest
+            _quiet("state read", exc)
+            return ent, None
+
+    # All at once: with Home Assistant switched off, a dozen entities read in
+    # turn waited out a dozen timeouts. A failed read is remembered as "no
+    # answer" for the cache window too, so the next caller does not wait again.
     try:
         async with (_direct_client() if m == "direct" else _upstream_client()) as client:
-            for ent in todo:
-                try:
-                    value = await _fetch_state(client, ent, m)
-                except Exception as exc:  # noqa: BLE001 - one entity never stops the rest
-                    _quiet("state read", exc)
-                    continue
-                _state_cache.store((m, ent), value, now)
-                if value is not None:
-                    out[ent] = value
+            answers = await asyncio.gather(*(_one(client, ent) for ent in todo))
     except Exception as exc:  # noqa: BLE001
         _quiet("state read", exc)
+        return out
+    for ent, value in answers:
+        _state_cache.store((m, ent), value, now)
+        if value is not None:
+            out[ent] = value
     return out
 
 

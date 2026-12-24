@@ -119,7 +119,7 @@ APP_DIR="$(layout_dir "$LAYOUT" app)"
 # service/app/routers/admin.py (a test checks it).
 DEVICE_LOCAL_FILES="bridge-token bridge-token-enforced bridge-token-grace-started
 bridge-identity-verified auth-state.json kiosk-launch-nonces.json setup-code
-device.key deck-push.json pairing.json restore-note-pending"
+device.key deck-push.json pairing.json restore-note-pending sessions.json"
 EXCLUDES=(--anchored --ignore-case)
 for f in $DEVICE_LOCAL_FILES; do
   EXCLUDES+=("--exclude=$APP_DIR/$f")

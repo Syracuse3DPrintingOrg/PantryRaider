@@ -549,14 +549,16 @@ function _haFillSnippetUrls() {
 }
 document.addEventListener('DOMContentLoaded', _haFillSnippetUrls);
 
-function _haCopySnippet(id, btn) {
+async function _haCopySnippet(id, btn) {
   const el = document.getElementById(id);
   if (!el) return;
-  navigator.clipboard.writeText(el.textContent).then(() => {
-    const orig = btn.innerHTML;
-    btn.innerHTML = '<i class="bi bi-check2"></i> Copied';
-    setTimeout(() => { btn.innerHTML = orig; }, 1500);
-  }).catch(() => {});
+  // copyText (helpers.js) also works on a page opened over plain http, where
+  // the browser offers no navigator.clipboard, and says when a copy is refused.
+  const ok = await copyText(el.textContent);
+  const orig = btn.innerHTML;
+  btn.innerHTML = ok ? '<i class="bi bi-check2"></i> Copied'
+                     : '<i class="bi bi-x-lg"></i> Not copied';
+  setTimeout(() => { btn.innerHTML = orig; }, 1500);
 }
 
 async function _haSendTestEvent(btn) {

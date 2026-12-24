@@ -103,3 +103,45 @@ def test_product_id_by_name_case_insensitive(monkeypatch):
                    products=[{"id": 5, "name": "Jiffy Corn Muffin Mix"}])
     assert asyncio.run(c.product_id_by_name("jiffy corn muffin mix")) == 5
     assert asyncio.run(c.product_id_by_name("Nope")) is None
+
+
+def test_a_scanned_code_stays_one_path_segment(monkeypatch):
+    """A code is arbitrary text from a scanner or a request, so it is quoted
+    wherever it becomes part of a Grocy path or query."""
+    paths = []
+
+    async def fake_get(self, path):
+        paths.append(path)
+        return []
+
+    async def fake_post(self, path, payload):
+        paths.append(path)
+        return {}
+
+    monkeypatch.setattr(GrocyClient, "_get", fake_get)
+    monkeypatch.setattr(GrocyClient, "_post", fake_post)
+    c = GrocyClient()
+    asyncio.run(c.consume_by_barcode("../7"))
+    asyncio.run(c.consume_by_barcode("AB#1?x=1"))
+    asyncio.run(c.ensure_product_barcode(7, "0123&limit=0"))
+    assert paths[0] == "/stock/products/by-barcode/..%2F7/consume"
+    assert paths[1] == "/stock/products/by-barcode/AB%231%3Fx%3D1/consume"
+    assert paths[2].endswith("barcode%3D0123%26limit%3D0")
+
+
+def test_clearing_checked_items_leaves_unchecked_text_zeroes(monkeypatch):
+    """A Grocy that answers numbers as text sends done "0" for an unchecked
+    row, which must not count as checked."""
+    deleted = []
+
+    async def fake_items(self, list_id):
+        return [{"id": "1", "done": "0"}, {"id": "2", "done": "1"},
+                {"id": 3, "done": 0}, {"id": 4, "done": 1}, {"id": 5}]
+
+    async def fake_delete(self, item_id):
+        deleted.append(item_id)
+
+    monkeypatch.setattr(GrocyClient, "get_shopping_items", fake_items)
+    monkeypatch.setattr(GrocyClient, "delete_shopping_item", fake_delete)
+    assert asyncio.run(GrocyClient().clear_done_shopping_items(1)) == 2
+    assert deleted == [2, 4]

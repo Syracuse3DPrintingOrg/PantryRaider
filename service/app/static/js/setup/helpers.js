@@ -878,7 +878,7 @@ async function firstRunProvision(service, btn, resultId, baseUrl, reload = true)
   btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Setting up…';
   try {
     const d = await postJson('setup/first-run/' + service, {base_url: baseUrl || ''});
-    setResult(resultId, !!d.ok, d.message || d.error || 'Something went wrong.');
+    setResult(resultId, !!d.ok, d.message || d.error || 'The request failed.');
     if (d.ok && d.configured) {
       if (service === 'grocy') window._firstRunGrocyDone = true;
       // Reload to show the connected state, except in the wizard, where a

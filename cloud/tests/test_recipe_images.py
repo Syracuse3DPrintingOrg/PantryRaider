@@ -329,3 +329,23 @@ def test_undecodable_photo_is_refused(client, instance_token):
                      headers=_auth(instance_token))
     assert up.status_code == 400
     assert client.get(f"/v1/recipes/{rid}/image").status_code == 404
+
+
+def test_a_picture_with_too_many_pixels_is_refused_before_it_is_decoded(monkeypatch):
+    """A small file can declare a picture that takes gigabytes to decode, so
+    the size in the header is checked first."""
+    out = io.BytesIO()
+    Image.new("L", (200, 200)).save(out, format="PNG")
+    monkeypatch.setattr(recipe_images, "MAX_IMAGE_PIXELS", 200 * 200 - 1)
+    loaded = []
+    monkeypatch.setattr(Image.Image, "load", lambda self: loaded.append(1))
+    with pytest.raises(ValueError):
+        recipe_images.scrub_image(out.getvalue(), "png")
+    assert loaded == []
+
+
+def test_a_picture_at_the_pixel_limit_is_kept(monkeypatch):
+    out = io.BytesIO()
+    Image.new("L", (200, 200)).save(out, format="PNG")
+    monkeypatch.setattr(recipe_images, "MAX_IMAGE_PIXELS", 200 * 200)
+    assert recipe_images.scrub_image(out.getvalue(), "png")

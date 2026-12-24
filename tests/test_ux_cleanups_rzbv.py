@@ -189,3 +189,23 @@ def test_restore_gate_shares_backup_helper(monkeypatch):
         admin._require_current_password("nope", "msg")
     assert ei.value.status_code == 403
     admin._require_current_password(PASSWORD, "msg")  # does not raise
+
+
+def test_restore_that_brings_another_password_signs_other_browsers_out(client, monkeypatch):
+    """Browsers signed in under the password the restore replaced stop
+    there; the one that ran the restore stays in (FoodAssistant-rjlxu.12)."""
+    from fastapi.testclient import TestClient
+    _configured(monkeypatch)
+    _login(client, PASSWORD)
+    other = TestClient(client.app)
+    _login(other, PASSWORD)
+    assert other.get("/setup/oidc", follow_redirects=False).status_code == 200
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("foodassistant-data/settings.json", json.dumps({
+            "grocy_base_url": "http://original", "grocy_api_key": "k",
+            "auth_password": hash_secret("the-older-password")}))
+    r = _post_restore(client, buf.getvalue(), PASSWORD)
+    assert r.status_code == 200 and "sign_in_changed" not in r.json()
+    assert other.get("/setup/oidc", follow_redirects=False).status_code != 200
+    assert client.get("/setup/oidc", follow_redirects=False).status_code == 200

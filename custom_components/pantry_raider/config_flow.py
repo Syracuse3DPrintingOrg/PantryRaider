@@ -37,7 +37,7 @@ from .const import (
     MIN_SCAN_INTERVAL,
     OPT_CONNECT_DONE,
 )
-from .helpers import discovery_moves_entry, http_url, pairing_result
+from .helpers import http_url, pairing_result
 from .voice_helpers import (
     OPT_RECIPE_SENTENCES,
     OPT_RING,
@@ -228,10 +228,10 @@ class PantryRaiderConfigFlow(ConfigFlow, domain=DOMAIN):
         """Handle an install found on the LAN via zeroconf.
 
         The TXT record carries device_id, mode, version, and hostname; the
-        service port is the app port. We key the flow on device_id so a known
-        install with a changed IP is updated silently, then show a confirm step
-        naming the found install before running the same auth logic the user
-        step uses.
+        service port is the app port. We key the flow on device_id so an
+        install that is already set up is not offered again, then show a
+        confirm step naming the found install before running the same auth
+        logic the user step uses.
         """
 
         props = discovery_info.properties or {}
@@ -242,13 +242,12 @@ class PantryRaiderConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if device_id:
             await self.async_set_unique_id(str(device_id))
-            # A known install is only moved to the announced address once that
-            # address answers as the same install. An install in a container
-            # can announce an address Home Assistant cannot use (its own
-            # container address with the published port), and moving a working
-            # entry there would break it.
-            updates = await self._async_verified_move(str(device_id), host, port)
-            self._abort_if_unique_id_configured(updates=updates)
+            # An announcement is a claim anyone on the network can make, and
+            # the device id in it is public. So a known install's entry is
+            # never moved to an announced address, and its key is never sent
+            # there to ask. Adding the integration again by hand with the new
+            # address is what moves an entry (_async_finish).
+            self._abort_if_unique_id_configured()
 
         self._discovered_host = host
         self._discovered_port = port
@@ -256,36 +255,6 @@ class PantryRaiderConfigFlow(ConfigFlow, domain=DOMAIN):
         # Names the flow's card in the discovered list.
         self.context["title_placeholders"] = {"name": hostname}
         return await self.async_step_zeroconf_confirm()
-
-    async def _async_verified_move(
-        self, device_id: str, host: str, port: int
-    ) -> dict[str, Any] | None:
-        """The host and port to move a known install's entry to, or None to
-        leave it where it is.
-
-        None when no entry has this install, when the entry already uses this
-        address, or when the announced address does not answer /ha/state as
-        this same install (checked with the entry's own key)."""
-        entry = next(
-            (
-                e
-                for e in self._async_current_entries(include_ignore=False)
-                if e.unique_id == device_id
-            ),
-            None,
-        )
-        if entry is None:
-            return None
-        if entry.data.get(CONF_HOST) == host and entry.data.get(CONF_PORT) == port:
-            return None
-        client = await self._async_client(host, port, entry.data.get(CONF_API_KEY))
-        try:
-            data = await client.async_get_state()
-        except (PantryRaiderAuthError, PantryRaiderConnectionError):
-            return None
-        if not discovery_moves_entry(device_id, data):
-            return None
-        return {CONF_HOST: host, CONF_PORT: port}
 
     async def async_step_zeroconf_confirm(
         self, user_input: dict[str, Any] | None = None

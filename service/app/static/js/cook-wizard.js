@@ -82,7 +82,7 @@
     const know = document.createElement('div');
     know.className = 'cw-panel';
     know.innerHTML =
-      '<h5 class="cw-panel-title">🍽️ I know what I want</h5>' +
+      '<h5 class="cw-panel-title">Choose a recipe</h5>' +
       '<p class="text-secondary small mb-2">Type a dish and search everywhere, or have AI write it for you.</p>' +
       '<input type="text" class="form-control form-control-lg mb-2" id="cw-know-input" ' +
       'placeholder="e.g. chicken alfredo, tikka masala, banana bread" autocomplete="off">' +
@@ -98,10 +98,10 @@
     const help = document.createElement('div');
     help.className = 'cw-panel mt-3';
     help.innerHTML =
-      '<h5 class="cw-panel-title">🧭 Help me find a recipe</h5>' +
+      '<h5 class="cw-panel-title">Find a recipe</h5>' +
       '<p class="text-secondary small mb-2">Answer a couple of quick questions and we will match recipes to your pantry.</p>' +
       '<button type="button" class="btn btn-outline-primary btn-lg w-100" id="cw-guide-btn">' +
-      '<i class="bi bi-compass me-1"></i>Start the guided finder</button>';
+      '<i class="bi bi-compass me-1"></i>Start</button>';
     b.appendChild(help);
 
     const input = el('cw-know-input');

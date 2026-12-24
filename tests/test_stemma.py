@@ -961,7 +961,7 @@ def test_the_defaults_are_brand_pink_at_rest_and_red_for_the_timer():
     """Red for the timer because the bar and its strobe are an alarm."""
     from app.config import settings
     assert settings.model_fields["neokey_rest_color"].default == "#F2006E"
-    assert settings.model_fields["neokey_timer_color"].default == "#FF0000"
+    assert type(settings).model_fields["neokey_timer_color"].default == "#FF0000"
     assert stemma.parse_hex_color("#F2006E", (0, 0, 0)) == stemma.BRAND_PINK
     assert stemma.parse_hex_color("#FF0000", (0, 0, 0)) == stemma.ALARM_RED
 
@@ -1463,3 +1463,50 @@ def test_the_state_payload_carries_the_key_choices(client):
     # cards, so a new action reaches the dropdowns without a JS change.
     state = client.get("/gadgets/state").json()
     assert state["stemma_choices"] == stemma.keymap_choices()
+
+
+def _scripted_neokey(reads):
+    """A NeoKey whose GPIO reads come from a list, with no bus behind it."""
+    pad = neokey.NeoKey(bus=None, address=0x30)
+    pad._ready = True
+    feed = iter(reads)
+    pad.seesaw.digital_read_bulk = lambda: next(feed)
+    return pad
+
+
+def test_a_single_all_keys_down_read_presses_nothing():
+    """A failed or short read comes back as zeros, which reads as every key
+    down. One such read between normal ones must not fire four actions."""
+    pad = _scripted_neokey([0xF0, 0x00, 0xF0, 0xE0])
+    fired, now = {}, 100.0
+    assert pad.scan(now, fired) == ()
+    assert pad.scan(now + 0.025, fired) == ()      # the bad read
+    assert pad.scan(now + 0.05, fired) == ()
+    assert pad.scan(now + 0.075, fired) == (0,)    # a real press still works
+
+
+def test_all_four_keys_held_for_two_scans_is_believed():
+    pad = _scripted_neokey([0xF0, 0x00, 0x00])
+    fired = {}
+    assert pad.scan(100.0, fired) == ()
+    assert pad.scan(100.025, fired) == ()
+    assert pad.scan(100.05, fired) == (0, 1, 2, 3)
+
+
+def test_a_fourth_key_added_to_three_is_not_doubted():
+    assert neokey.doubtful_read((), (0, 1, 2, 3))
+    assert neokey.doubtful_read((1,), (0, 1, 2, 3))
+    assert not neokey.doubtful_read((0, 1, 2), (0, 1, 2, 3))
+    assert not neokey.doubtful_read((), (0, 1, 2))
+
+
+def test_the_deck_preview_picks_text_the_way_the_deck_does():
+    """The editor's preview and the device must agree on dark or light text:
+    same luminance rule, same threshold, same two colours."""
+    js = (Path(__file__).parent.parent / "service/app/static/js/setup/deck-editor.js").read_text()
+    theme = (Path(__file__).parent.parent / "streamdeck/foodassistant_streamdeck/theme.py").read_text()
+    assert "function _sdInkFor(hex)" in js
+    for shared in ("0.2126", "0.7152", "0.0722", "0.03928", "#1a1a1a", "#ebebeb"):
+        assert shared in js and shared in theme, shared
+    assert "lum > 0.5 ? '#1a1a1a' : '#ebebeb'" in js
+    assert "relative_luminance(bg_hex) > 0.5" in theme

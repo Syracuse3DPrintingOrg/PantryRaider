@@ -89,6 +89,9 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "cloud_instance_token", "inst-token", raising=False)
     monkeypatch.setattr(settings, "use_community_barcodes", True, raising=False)
     monkeypatch.setattr(settings, "cloud_base_url", "https://forager.test", raising=False)
+    # The list a release bundles is dated when it was refreshed, and the newer
+    # of the two is served, so a fresh one would win over the feed below.
+    monkeypatch.setattr(community_barcodes, "_BUNDLED", tmp_path / "bundled.json")
     community_barcodes.clear_cache()
     yield settings
     community_barcodes.clear_cache()

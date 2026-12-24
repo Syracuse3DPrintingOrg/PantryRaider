@@ -1,16 +1,20 @@
 import asyncio
 import logging
+from datetime import date
 from io import BytesIO
 from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
 from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from ..config import settings
 from ..database import get_db
 from ..models.food import AnalysisResult
-from ..services.defaults import apply_defaults
-from ..services.barcode import lookup_barcode, BarcodeNotFound, BarcodeServiceError, BarcodeStoreLocal
+from ..services.defaults import apply_defaults, propose_review_best_by, resolve_rule_days
+from ..services.barcode import (lookup_barcode, resolve_receipt_codes, BarcodeNotFound,
+                                BarcodeServiceError, BarcodeStoreLocal)
 from ..services.shelf_life import parse_llm_shelf_life, apply_shelf_life
 from ..services import usage
+from ..services.grocy import GrocyClient
 from ..dependencies import get_vision_provider
 
 logger = logging.getLogger(__name__)
@@ -103,6 +107,16 @@ async def _estimate_shelf_lives(items) -> None:
 
     await asyncio.gather(*(one(item) for item in todo))
 
+async def _remember_places(items) -> None:
+    """Items Grocy already has go where those products live (see
+    GrocyClient.remember_places). Best effort: with Grocy unreachable, the
+    AI's own guess of where each one goes stands."""
+    try:
+        await GrocyClient().remember_places(items)
+    except Exception as e:  # noqa: BLE001 - never costs the scan
+        logger.warning("Could not look up where known products live: %s", e)
+
+
 _ALLOWED_MIME = {"image/jpeg", "image/png", "image/webp", "image/heic"}
 _BUDGET_MSG = ("AI token budget reached for this month. Raise it in "
                "Settings, Scanning & AI, or wait for the next month.")
@@ -171,6 +185,7 @@ async def analyze_food(
         result = await provider.analyze_food(data, mime)
         if settings.llm_expiry_effective() and settings.ai_configured():
             await _estimate_shelf_lives(result.items)
+        await _remember_places(result.items)
         result.items = await run_in_threadpool(
             _apply_defaults_all, result.items, db)
         return result
@@ -213,8 +228,10 @@ async def analyze_receipt(
         _downscale, await file.read(), file.content_type, _MAX_DIM_RECEIPT)
     try:
         result = await provider.analyze_receipt(data, mime)
+        await resolve_receipt_codes(result.items, db)
         if settings.llm_expiry_effective() and settings.ai_configured():
             await _estimate_shelf_lives(result.items)
+        await _remember_places(result.items)
         result.items = await run_in_threadpool(
             _apply_defaults_all, result.items, db)
         return result
@@ -225,3 +242,38 @@ async def analyze_receipt(
     except Exception:
         logger.exception("Receipt analysis failed")
         raise HTTPException(502, detail=_ANALYZE_FAIL_MSG)
+
+
+class BestByRequest(BaseModel):
+    name: str = Field("", max_length=200)
+    category: str = Field("", max_length=60)
+    from_storage: str = Field("", max_length=40)
+    to_storage: str = Field("", max_length=40)
+    best_by_date: str | None = Field(None, max_length=10)
+    hand_set: bool = False
+
+
+@router.post("/best-by")
+async def best_by_for_storage(body: BestByRequest, db: Session = Depends(get_db)):
+    """The best-by date an item on the Add page's review list should carry
+    after its storage area is changed there.
+
+    The list holds items that are not saved anywhere yet, each with a date
+    estimated for the storage the scan guessed. Changing the storage follows
+    the same rule as the Review page (propose_review_best_by): an estimated
+    date is worked out again from the new area's shelf-life rule, and a date
+    typed by hand is only ever extended. ``best_by_date`` comes back null
+    when the date should stay as it is.
+    """
+    try:
+        old = date.fromisoformat(body.best_by_date) if body.best_by_date else None
+    except ValueError:
+        old = None
+
+    def _propose():
+        days = resolve_rule_days(db, body.name, body.category, body.to_storage)
+        return propose_review_best_by(old, body.hand_set and old is not None,
+                                      body.from_storage, body.to_storage, days)
+
+    proposal = await run_in_threadpool(_propose)
+    return {"best_by_date": proposal.isoformat() if proposal else None}

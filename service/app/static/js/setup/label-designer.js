@@ -613,7 +613,7 @@ async function ldSaveLayout(btn) {
       ? '<span class="text-success"><i class="bi bi-check-circle me-1"></i>Design cleared. Labels use the built-in layout.</span>'
       : '<span class="text-success"><i class="bi bi-check-circle me-1"></i>Design saved. Your printed labels will use it.</span>';
   } catch (e) {
-    if (el) el.innerHTML = `<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>${e.message}</span>`;
+    if (el) el.innerHTML = `<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>${PR.esc(e.message)}</span>`;
   } finally {
     btn.disabled = false;
     btn.innerHTML = orig;
@@ -640,7 +640,7 @@ async function ldResetDefault(btn) {
     ldSchedulePreview();
     if (el) el.innerHTML = '<span class="text-success"><i class="bi bi-check-circle me-1"></i>Back to the built-in design.</span>';
   } catch (e) {
-    if (el) el.innerHTML = `<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>${e.message}</span>`;
+    if (el) el.innerHTML = `<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>${PR.esc(e.message)}</span>`;
   } finally {
     btn.disabled = false;
     btn.innerHTML = orig;
@@ -692,7 +692,7 @@ async function ldFetchPrinterMedia() {
     ).join('');
     listEl.dataset.sizes = JSON.stringify(sizes);
   } catch (e) {
-    if (resultEl) resultEl.innerHTML = `<span class="text-danger">${e.message}</span>`;
+    if (resultEl) resultEl.innerHTML = `<span class="text-danger">${PR.esc(e.message)}</span>`;
   } finally {
     btn.disabled = false;
     btn.innerHTML = orig;
@@ -811,7 +811,7 @@ async function ldFetchNamedPresets() {
     _ldNamedPresets = [];
   }
   sel.innerHTML = '<option value="">Choose a saved design…</option>' +
-    _ldNamedPresets.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
+    _ldNamedPresets.map(p => `<option value="${PR.esc(p.name)}">${PR.esc(p.name)}</option>`).join('');
 }
 
 async function ldSaveAsPreset(btn) {
@@ -838,9 +838,9 @@ async function ldSaveAsPreset(btn) {
     const sel = document.getElementById('ld-preset-select');
     if (sel) sel.value = name;
     if (nameIn) nameIn.value = '';
-    if (result) result.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Saved "${name}".</span>`;
+    if (result) result.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Saved "${PR.esc(name)}".</span>`;
   } catch (e) {
-    if (result) result.innerHTML = `<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>${e.message}</span>`;
+    if (result) result.innerHTML = `<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>${PR.esc(e.message)}</span>`;
   } finally {
     btn.disabled = false;
     btn.innerHTML = orig;
@@ -868,7 +868,7 @@ function ldLoadPreset() {
   ldMarkDirty();
   ldRender();
   ldSchedulePreview();
-  if (result) result.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Loaded "${p.name}". Save layout to print with it.</span>`;
+  if (result) result.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Loaded "${PR.esc(p.name)}". Save layout to print with it.</span>`;
 }
 
 async function ldDeletePreset(btn) {
@@ -891,9 +891,9 @@ async function ldDeletePreset(btn) {
     const d = await r.json().catch(() => ({}));
     _ldNamedPresets = d.presets || [];
     await ldFetchNamedPresets();
-    if (result) result.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Deleted "${name}".</span>`;
+    if (result) result.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Deleted "${PR.esc(name)}".</span>`;
   } catch (e) {
-    if (result) result.innerHTML = `<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>${e.message}</span>`;
+    if (result) result.innerHTML = `<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>${PR.esc(e.message)}</span>`;
   } finally {
     btn.disabled = false;
     btn.innerHTML = orig;

@@ -3120,7 +3120,7 @@ _DEVICE_LOCAL_FILES = (
     "bridge-token", "bridge-token-enforced", "bridge-token-grace-started",
     "bridge-identity-verified", "auth-state.json", "kiosk-launch-nonces.json",
     "setup-code", "device.key", "deck-push.json", "pairing.json",
-    "restore-note-pending",
+    "restore-note-pending", "sessions.json",
 )
 
 

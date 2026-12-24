@@ -302,3 +302,39 @@ def test_startup_consumes_the_marker():
     src = (REPO / "service" / "app" / "main.py").read_text()
     body = src.split("async def _access_startup", 1)[1].split("\nasync def ", 1)[0]
     assert "auth_state.consume_restore_marker()" in body
+
+
+@needs_shell
+@pytest.mark.parametrize("member", ["service/data", "./service/data", "service"])
+def test_server_restore_sh_refuses_a_link_where_a_data_folder_belongs(tmp_path, member):
+    """A data folder that arrives as a link would send the files unpacked
+    after it somewhere else, such as over the compose file beside the data."""
+    root = tmp_path / "checkout"
+    (root / "scripts").mkdir(parents=True)
+    shutil.copy(SERVER_RESTORE, root / "scripts" / "restore.sh")
+    data = root / "service" / "data"
+    data.mkdir(parents=True)
+    (data / "settings.json").write_text('{"live": true}\n')
+    (root / "docker-compose.yml").write_text("services: {}\n")
+    archive = tmp_path / "snap.tar.gz"
+    with tarfile.open(archive, "w:gz") as tf:
+        link = tarfile.TarInfo(member)
+        link.type = tarfile.SYMTYPE
+        link.linkname = "."
+        tf.addfile(link)
+        body = b"services: {evil: {}}\n"
+        info = tarfile.TarInfo("service/data/docker-compose.yml")
+        info.size = len(body)
+        tf.addfile(info, io.BytesIO(body))
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "docker").write_text("#!/bin/sh\nexit 0\n")
+    os.chmod(bindir / "docker", 0o755)
+    env = {**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}"}
+    proc = subprocess.run(["bash", str(root / "scripts" / "restore.sh"), str(archive)],
+                          env=env, capture_output=True, text=True)
+    assert proc.returncode != 0
+    assert "link" in proc.stderr
+    assert (data / "settings.json").read_text() == '{"live": true}\n'
+    assert (root / "docker-compose.yml").read_text() == "services: {}\n"
+    assert not (root / "service" / "docker-compose.yml").exists()

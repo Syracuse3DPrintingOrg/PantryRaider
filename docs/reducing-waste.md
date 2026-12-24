@@ -82,7 +82,7 @@ Tap the plus to put one on your shopping list before it runs out.
 
 Both are worked out on your device from your own Grocy history, and nothing
 is sent anywhere. Turn them off with **Learn from my kitchen history** under
-Settings, Inventory, Learn from your kitchen.
+Settings, Inventory, Kitchen history.
 
 ## Mark it opened
 
@@ -94,6 +94,16 @@ glance tells you which package is already open. The after-opening shelf life
 comes from the product's own setup in Grocy, so a product without one simply
 keeps the date it had.
 
+## Fix a count
+
+When a row shows the wrong amount, such as a pack of 8 chicken thighs that a
+receipt read as 1, or butter that is half gone, open Edit on the row, type
+what you really have in Amount, and Save. Only that row changes: its place, and
+on a row of one best-by date, that date. The change is recorded as a stock
+correction, not as food eaten or thrown out, so it does not skew the run-out
+forecast or the waste figures. Extra stock gets the row's own best-by date, and
+an amount of 0 takes the row out of stock.
+
 ## Every best-by date on a row
 
 Food you bought on different days keeps the best-by date of each purchase. So
@@ -102,7 +112,7 @@ dashboard gives each date a row of its own: two coconut yogurts due in 3 days
 and a new pack of 8 due in a month show as a row of 2 and a row of 8, each with
 its own badge, instead of 10 yogurts all due in 3 days. The buttons on such a
 row only touch the items with that date: Use one, Mark one opened, Mark all
-consumed, Move, Print label and a new date in Edit all stay with that row, and
+consumed, Move, Print label, and a new amount or date in Edit all stay with that row, and
 the buttons and their questions say which date they are for. A category change
 in Edit still applies to the whole product, and a place where everything has
 the same date keeps its one row. Grocy decides for itself which item it takes

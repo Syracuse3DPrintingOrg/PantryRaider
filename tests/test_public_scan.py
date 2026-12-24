@@ -474,7 +474,8 @@ def test_the_signature_check_covers_tags_and_every_other_ref():
 def test_the_build_job_is_still_gated_on_the_public_repo():
     wf = yaml.safe_load(WORKFLOW.read_text())
     gate = "github.repository == 'Syracuse3DPrintingOrg/PantryRaider'"
-    assert wf["jobs"]["build-and-push"]["if"] == gate
+    # The build job adds which refs it publishes from after the repo gate.
+    assert wf["jobs"]["build-and-push"]["if"].startswith(gate + " && ")
     assert wf["jobs"]["test"]["if"] == gate
     assert wf["jobs"]["verify-signature"]["if"] == gate
 

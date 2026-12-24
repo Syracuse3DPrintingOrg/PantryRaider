@@ -33,7 +33,7 @@
              the Theme select above and the builder appears, live, no reload.
              All control ids inside are unchanged. #}
           <div id="custom-theme-builder" class="{{ '' if s.ui_theme.startswith('custom') else 'd-none' }}">
-          {% call panel('Build a custom theme',
+          {% call panel('Custom theme',
                         'Pick your own colours, name it, then Save. It joins the theme list and applies straight away.') %}
             {% call srow('Name and base', 'A light or dark starting point.') %}
               <div class="d-flex flex-wrap gap-2 align-items-end" style="max-width:520px">

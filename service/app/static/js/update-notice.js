@@ -52,7 +52,7 @@
     style.textContent =
       '.upd-notice{position:fixed;left:50%;bottom:18px;transform:translateX(-50%) translateY(16px);' +
       'z-index:2055;max-width:min(92vw,420px);background:#1f242b;color:#e6e9ed;' +
-      'border:1px solid #333b45;border-left:5px solid #F2006E;border-radius:10px;' +
+      'border:1px solid #333b45;border-left:5px solid #F2006E;border-radius:6px;' +
       'box-shadow:0 .5rem 1.2rem rgba(0,0,0,.45);padding:12px 14px;opacity:0;' +
       'transition:opacity .25s,transform .25s}' +
       '.upd-notice.show{opacity:1;transform:translateX(-50%) translateY(0)}' +

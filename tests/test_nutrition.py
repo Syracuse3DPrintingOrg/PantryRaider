@@ -118,3 +118,13 @@ def test_estimate_endpoint_uses_provider(client, monkeypatch):
     r = client.post("/nutrition/estimate", json={"name": "apple", "servings": 2}).json()
     assert r["ok"] is True
     assert r["estimate"]["calories"] == 190
+
+
+@pytest.mark.parametrize("value", ["inf", "-inf", "nan", float("inf"), "1e999"])
+def test_a_number_that_is_not_finite_counts_as_blank(value):
+    """Infinity cannot be totalled or sent back as JSON, so it is dropped the
+    way any other unreadable number is."""
+    assert nutrition._num(value) is None
+    totals = nutrition.day_totals([{"calories": value, "protein": 4,
+                                    "carbs": None, "fat": None}])
+    assert totals["calories"] == 0 and totals["protein"] == 4

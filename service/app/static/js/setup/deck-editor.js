@@ -453,6 +453,20 @@ function _sdEffectiveDim(count, rotation) {
 //   ctx.badge   - show the 1-based deck position in the corner (deck only)
 //   ctx.click   - allow click-to-place / click-to-clear (Start Page only)
 // The larger, roomier key style from the Start Page is used for both.
+
+// Dark or light text for a key of this colour: the same rule the deck uses
+// (streamdeck theme.py, text_color_for).
+function _sdInkFor(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return '#ebebeb';
+  const lin = i => {
+    const c = parseInt(m[1].slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const lum = 0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4);
+  return lum > 0.5 ? '#1a1a1a' : '#ebebeb';
+}
+
 function _sdMakeCell(ctx, idx, name, displayPos) {
   // idx is the GLOBAL index into ctx.keys (so drag/drop/swap operate on the full
   // paginated list); displayPos is the 1-based key position on the physical deck
@@ -479,6 +493,9 @@ function _sdMakeCell(ctx, idx, name, displayPos) {
     face = _sdActionByName(name) || {name: 'blank', label: 'Empty', color: '#1f2937'};
   }
   const blank = !custom && face.name === 'blank';
+  // The deck picks dark or light text from how bright the key is; the
+  // preview does the same, so a pale key is readable here as it is there.
+  const ink = _sdInkFor(face.color || '#1f2937');
   const cell = document.createElement('div');
   cell.className = 'rounded position-relative';
   cell.style.cssText = [
@@ -497,7 +514,7 @@ function _sdMakeCell(ctx, idx, name, displayPos) {
   if (blank && ctx.click) {
     const plus = document.createElement('i');
     plus.className = 'bi bi-plus';
-    plus.style.cssText = 'color:#fff;opacity:0.6;font-size:1.7rem;line-height:1;';
+    plus.style.cssText = `color:${ink};opacity:0.6;font-size:1.7rem;line-height:1;`;
     cell.appendChild(plus);
   } else {
     const iconCls = custom
@@ -506,11 +523,11 @@ function _sdMakeCell(ctx, idx, name, displayPos) {
     if (iconCls) {
       const ic = document.createElement('i');
       ic.className = iconCls;
-      ic.style.cssText = 'color:#fff;font-size:1.6rem;line-height:1;';
+      ic.style.cssText = `color:${ink};font-size:1.6rem;line-height:1;`;
       cell.appendChild(ic);
     }
     const lbl = document.createElement('span');
-    lbl.style.cssText = 'color:#fff;font-size:0.72rem;line-height:1.05;text-align:center;word-break:break-word;padding:0 4px;';
+    lbl.style.cssText = `color:${ink};font-size:0.72rem;line-height:1.05;text-align:center;word-break:break-word;padding:0 4px;`;
     lbl.textContent = face.label;
     cell.appendChild(lbl);
   }
@@ -2040,9 +2057,15 @@ async function _sdLoadProfile() {
     if (el) el.innerHTML = '<span class="text-warning">Profile not found.</span>';
     return;
   }
-  if (el) el.innerHTML = '<span class="text-secondary">Loading...</span>';
   // Apply profile key_overrides into the override rows
   const container = document.getElementById('streamdeck-overrides');
+  if (container && container.children.length) {
+    const ok = await PR.confirmBox(
+      'The key changes on this page are replaced by the ones in the profile.',
+      { title: `Load "${name}" over the current keys?`, ok: 'Load profile' });
+    if (!ok) return;
+  }
+  if (el) el.innerHTML = '<span class="text-secondary">Loading...</span>';
   if (container) {
     container.innerHTML = '';
     for (const o of (profile.key_overrides || [])) _sdAddOverrideRow(o);

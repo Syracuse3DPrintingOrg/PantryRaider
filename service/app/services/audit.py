@@ -159,6 +159,9 @@ def start(location: str, expected: list[dict] | None = None) -> dict:
             if d is not None and (prev["days_remaining"] is None
                                   or d < prev["days_remaining"]):
                 prev["days_remaining"] = d
+            lid = e.get("location_id")
+            if lid is not None and lid not in prev["location_ids"]:
+                prev["location_ids"].append(lid)
             continue
         by_key[key] = {
             "name": nm,
@@ -173,6 +176,11 @@ def start(location: str, expected: list[dict] | None = None) -> dict:
             # exact Grocy product; sessions saved before this field existed
             # simply cannot be corrected (build_corrections skips them).
             "product_id": e.get("product_id"),
+            # The Grocy places this row's amount was read from. A row read
+            # from one place is corrected in that place alone, so nothing
+            # that happened elsewhere during the count is undone.
+            "location_ids": ([e["location_id"]]
+                             if e.get("location_id") is not None else []),
         }
         exp.append(by_key[key])
     # The whole-pantry scope is stored under a stable label so every surface
@@ -246,6 +254,7 @@ def status() -> dict:
         "days_remaining": e.get("days_remaining"),
         "product_id": e.get("product_id"),
         "product_amount": e.get("product_amount"),
+        "location_ids": list(e.get("location_ids") or []),
         "seen": e["key"] in scanned_keys,
         "scanned_count": scanned.get(e["key"], {}).get("count", 0),
     } for e in expected]
@@ -293,9 +302,19 @@ def build_corrections(expected: list[dict]) -> list[dict]:
     ``product_id`` to address (an old session snapshot), when its expected
     ``amount`` is unknown (no discrepancy can be established), or when the
     counted amount already matches. Each correction carries the product_id,
-    the name, the counted amount, the expected amount it replaces, and
-    ``set_to``: the product-wide amount to set, which is the count plus
-    whatever the product holds in locations outside the audit.
+    the name, the counted amount, the expected amount it replaces, and the
+    row to write: ``location_id`` with ``new_amount`` and ``expected_amount``.
+
+    A row read from one Grocy place is corrected in that place: the new
+    amount is the count and the expected amount is what the place held when
+    the audit began. A row that spans places (an all-areas audit, or a
+    storage type covering several places) is corrected product-wide, with
+    ``location_id`` None: the new amount is the count plus what the product
+    holds outside the audit, and the expected amount is the product's total
+    at the start. Either way the write is refused when the stock no longer
+    matches the expected amount, so a purchase or a use booked during the
+    count is never overwritten. ``set_to`` is the product-wide total after
+    the correction.
     """
     out = []
     for e in expected or []:
@@ -310,17 +329,63 @@ def build_corrections(expected: list[dict]) -> list[dict]:
         counted = float(e.get("scanned_count") or 0)
         if float(amount) == counted:
             continue  # count matches Grocy: nothing to do
-        # Grocy's correction is product-wide: keep what other locations hold.
         total = e.get("product_amount")
         others = max(float(total) - float(amount), 0.0) if total is not None else 0.0
+        places = e.get("location_ids") or []
+        if len(places) == 1 and total is not None:
+            location_id, new_amount, was = int(places[0]), counted, float(amount)
+        else:
+            location_id, new_amount = None, others + counted
+            was = float(total) if total is not None else None
         out.append({
             "product_id": int(pid),
             "name": e.get("name") or "",
             "counted": counted,
             "expected": float(amount),
             "set_to": others + counted,
+            "location_id": location_id,
+            "new_amount": new_amount,
+            "expected_amount": was,
         })
     return out
+
+
+def refresh_expected(names: list[str], stock: list[dict]) -> dict[str, float]:
+    """Read fresh amounts into the snapshot for the named rows.
+
+    Called when a correction was refused because the stock changed during
+    the count: the row then shows what Grocy holds now, so the person can
+    check the count against it and apply again. ``stock`` is the current
+    full stock; each row is summed over the places it was first read from
+    (every place, for a row that spans them). Scans are kept. Returns the
+    new amount by name.
+    """
+    keys = {normalize(n or "") for n in (names or [])}
+    fresh: dict[str, float] = {}
+    if not keys:
+        return fresh
+    with state_write_lock(_state_file()):
+        if not is_active():
+            return fresh
+        for e in _state["expected"]:
+            if e["key"] not in keys:
+                continue
+            places = set(e.get("location_ids") or [])
+            rows = [r for r in (stock or [])
+                    if normalize((r.get("name") or "").strip()) == e["key"]]
+            mine = [r for r in rows
+                    if not places or r.get("location_id") in places]
+            e["amount"] = sum(float(r.get("amount") or 0) for r in mine)
+            totals = [r.get("product_amount") for r in rows
+                      if r.get("product_amount") is not None]
+            if totals:
+                e["product_amount"] = float(totals[0])
+            elif not rows:
+                e["product_amount"] = 0.0
+            fresh[e["name"]] = e["amount"]
+        if fresh:
+            _save()
+    return fresh
 
 
 def record_corrections(applied: list[dict]) -> None:

@@ -42,7 +42,7 @@ jobs:
       # every push to main, so a theme release must never change the live site
       # without anyone choosing it.
       - name: Install MkDocs Material
-        run: pip install mkdocs-material==9.7.7
+        run: pip install mkdocs-material==9.8.2
 
       - name: Build site
         # Not --strict: some docs link to repo source files (homeassistant/,
@@ -57,12 +57,15 @@ jobs:
         run: echo "docs.pantryraider.app" > site/CNAME
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
         with:
           path: site
 
   deploy:
     needs: build
+    # The site is published from the public repository only. Anywhere else
+    # the build above still runs, as a check that the docs build.
+    if: github.repository == 'Syracuse3DPrintingOrg/PantryRaider'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

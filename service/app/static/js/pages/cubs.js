@@ -59,16 +59,24 @@
     btn.addEventListener("click", function () {
       var input = btn.parentElement.querySelector("input");
       if (!input) return;
-      var done = function () {
+      var show = function (ok) {
         var icon = btn.querySelector("i");
-        if (icon) { icon.className = "bi bi-check-lg"; setTimeout(function () { icon.className = "bi bi-clipboard"; }, 1500); }
+        if (!icon) return;
+        icon.className = ok ? "bi bi-check-lg" : "bi bi-x-lg";
+        setTimeout(function () { icon.className = "bi bi-clipboard"; }, 1500);
+      };
+      // The older way, for a page opened over plain http. It reports a
+      // refusal by returning false, so the mark shown is the true result.
+      var byHand = function () {
+        var ok = false;
+        input.select();
+        try { ok = document.execCommand("copy"); } catch (e) {}
+        show(ok);
       };
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(input.value).then(done).catch(function () {
-          input.select(); try { document.execCommand("copy"); done(); } catch (e) {}
-        });
+        navigator.clipboard.writeText(input.value).then(function () { show(true); }).catch(byHand);
       } else {
-        input.select(); try { document.execCommand("copy"); done(); } catch (e) {}
+        byHand();
       }
     });
   });

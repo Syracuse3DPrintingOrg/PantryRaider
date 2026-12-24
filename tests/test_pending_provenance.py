@@ -230,6 +230,27 @@ def test_user_edited_date_commits_as_manual(client, monkeypatch):
     assert bbp.lookup(result["product_id"], "Dr Pepper Zero", edited) == "manual"
 
 
+def test_a_best_by_date_has_to_be_a_calendar_date(client):
+    """The review page shows the stored text back, so nothing but a date (or
+    "" to clear it) is stored."""
+    _clear_pending(client)
+    saved = client.post(
+        "pending/items",
+        json={"items": [{"name": "Whole Milk", "quantity": 1}], "source": "receipt"},
+    )
+    item = saved.json()["items"][0]
+    before = client.get("pending/").json()["items"][0]["best_by_date"]
+
+    refused = client.patch(f"pending/{item['id']}",
+                           json={"best_by_date": '2026-01-01"><b>x</b>'})
+    assert refused.status_code == 422
+    assert client.get("pending/").json()["items"][0]["best_by_date"] == before
+
+    cleared = client.patch(f"pending/{item['id']}", json={"best_by_date": ""})
+    assert cleared.status_code == 200
+    assert cleared.json()["best_by_date"] is None
+
+
 def test_committed_scan_badges_on_printed_label(client, monkeypatch):
     """End to end: scan (AI date) -> commit -> /printing/label for the new
     product renders a spec whose best_by_source is "llm"."""
@@ -272,3 +293,38 @@ def test_committed_scan_badges_on_printed_label(client, monkeypatch):
     r = client.post("/printing/label", json={"product_id": pid})
     assert r.status_code == 200
     assert captured["source"] == "llm"
+
+
+# -- One commit at a time (FoodAssistant-ts2r6.2) -----------------------------
+
+
+def test_two_commits_at_once_import_each_row_once(client, monkeypatch):
+    """A Stream Deck key pressed again while the first commit is still
+    running, or a double tap on the button, must not add the items twice."""
+    import asyncio
+    import threading
+    from app.services.grocy import GrocyClient
+
+    _clear_pending(client)
+    item = _scan_enriched(client, monkeypatch, "078000082402",
+                          _fake_llm_lookup(date.today() + timedelta(days=30)))
+    imported: list[str] = []
+
+    async def _slow_import(self, item):
+        await asyncio.sleep(0.3)
+        imported.append(item.name)
+        return {"product_id": 900 + len(imported), "name": item.name}
+
+    monkeypatch.setattr(GrocyClient, "import_item", _slow_import)
+    answers: list[dict] = []
+
+    def _press():
+        answers.append(client.post("pending/commit", json={}).json())
+
+    presses = [threading.Thread(target=_press) for _ in range(2)]
+    for t in presses:
+        t.start()
+    for t in presses:
+        t.join(timeout=20)
+    assert imported == [item["name"]]
+    assert sorted(a["imported"] for a in answers) == [0, 1]

@@ -19,6 +19,7 @@
   <link href="{{ theme_overlay }}" rel="stylesheet">
   {% endif %}
   <link href="static/vendor/bootstrap-icons.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="static/css/radius.css?v={{ app_version }}">
   <link rel="icon" type="image/svg+xml" href="static/icons/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="static/icons/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="static/icons/favicon-16.png">
@@ -182,7 +183,7 @@
         <p class="mb-2">You can also add a passkey (Face ID, a fingerprint or your
           phone) in Settings, Security, and two-factor can ask for its code only
           when you are away from home.</p>
-        <button type="button" class="btn btn-sm btn-outline-info" id="signin-news-close">Got it</button>
+        <button type="button" class="btn btn-sm btn-outline-info" id="signin-news-close">Dismiss</button>
       </div>
       {% endif %}
       {% macro password_form() %}

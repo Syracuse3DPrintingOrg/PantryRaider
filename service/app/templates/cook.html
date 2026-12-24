@@ -1,15 +1,15 @@
 {% extends "base.html" %}
-{% block title %}What Can I Cook: Pantry Raider{% endblock %}
+{% block title %}Cook: Pantry Raider{% endblock %}
 
 {% block content %}
 
 
 
 <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mt-3 mb-1">
-  <h1 class="h4 mb-0 pr-page-title"><i class="bi bi-fire me-2"></i>What Can I Cook?</h1>
+  <h1 class="h4 mb-0 pr-page-title"><i class="bi bi-fire me-2"></i>Cook</h1>
   <div class="d-flex flex-wrap gap-2">
     <a class="btn btn-outline-secondary" href="ui/current-recipe" title="Open the active recipe">
-      <i class="bi bi-journal-check me-1"></i>Current Recipe
+      <i class="bi bi-journal-check me-1"></i>On the Line
     </a>
     {% if ai_can_write_recipes %}
     <button class="btn btn-outline-secondary" id="btn-ask-ai" data-on-click="loadAiSuggestions()">
@@ -17,7 +17,7 @@
     </button>
     <button class="btn btn-outline-secondary" id="btn-surprise" data-on-click="surpriseMe()"
             title="Invent a random recipe from your preferences and inventory">
-      <i class="bi bi-dice-5 me-1"></i>Surprise me
+      <i class="bi bi-dice-5 me-1"></i>Random recipe
     </button>
     <button class="btn btn-outline-secondary" id="btn-copycat" data-on-click="copycatDish()"
             title="Recreate a famous restaurant dish at home">
@@ -67,7 +67,7 @@
      (tests/test_cook_emoji.py) enforces this. -->
 <div class="cook-prefs-bar mb-3 pr-wall-hide" id="cook-prefs-bar">
   <button class="cook-prefs-toggle" data-on-click="togglePrefs()">
-    🎛️ Tune My Suggestions <span id="prefs-active-badge" class="badge text-bg-primary ms-1 d-none">●</span>
+    <i class="bi bi-sliders me-1"></i>Suggestion filters <span id="prefs-active-badge" class="badge text-bg-primary ms-1 d-none">●</span>
     <i class="bi bi-chevron-down ms-1" id="prefs-chevron"></i>
   </button>
   <div class="cook-prefs-panel" id="cook-prefs-panel">
@@ -79,7 +79,7 @@
       <input type="range" class="pref-slider" id="pref-complexity" min="1" max="5" value="3">
       <span class="end-label right">Michelin Star ⭐</span>
     </div>
-    <div class="pref-mid-label"><span id="lbl-complexity">Getting Fancy</span> <span class="ai-only">✨ AI only</span></div>
+    <div class="pref-mid-label"><span id="lbl-complexity">Getting Fancy</span> <span class="ai-only">AI only</span></div>
 
     <!-- Spice -->
     <div class="pref-row">
@@ -88,7 +88,7 @@
       <input type="range" class="pref-slider" id="pref-spice" min="1" max="5" value="3">
       <span class="end-label right">Asian Fury 🌶️</span>
     </div>
-    <div class="pref-mid-label"><span id="lbl-spice">Flavor Town</span> <span class="ai-only">✨ AI only</span></div>
+    <div class="pref-mid-label"><span id="lbl-spice">Flavor Town</span> <span class="ai-only">AI only</span></div>
 
     <!-- Time -->
     <div class="pref-row">
@@ -106,7 +106,7 @@
       <input type="range" class="pref-slider" id="pref-portions" min="1" max="5" value="3">
       <span class="end-label right">Feed the Horde 🏟️</span>
     </div>
-    <div class="pref-mid-label"><span id="lbl-portions">4–6 servings</span> <span class="ai-only">✨ AI only</span></div>
+    <div class="pref-mid-label"><span id="lbl-portions">4–6 servings</span> <span class="ai-only">AI only</span></div>
 
     <!-- Dietary toggles -->
     <div class="pref-section-label">Dietary</div>
@@ -163,7 +163,7 @@
     <!-- Occasion / dish-type / extra tags (FoodAssistant-stqb, -n9aq, -qaes,
          -2513, -irxk, -u3rh). These steer the AI suggestion and generation
          prompts only (there is no clean external-search filter for them). -->
-    <div class="pref-section-label">Occasion <span class="ai-only">✨ AI only</span></div>
+    <div class="pref-section-label">Occasion <span class="ai-only">AI only</span></div>
     <div class="cuisine-pills" id="tag-pills">
       <span class="tag-pill" data-tag="Meal Prep" data-on-click="toggleTag(this)">🥡 Meal Prep</span>
       <span class="tag-pill" data-tag="Lunch Box" data-on-click="toggleTag(this)">🍱 Lunch Box</span>
@@ -175,7 +175,7 @@
       <span class="tag-pill" data-tag="Date Night" data-on-click="toggleTag(this)">🕯️ Date Night</span>
     </div>
 
-    <div class="pref-section-label">Dish type <span class="ai-only">✨ AI only</span></div>
+    <div class="pref-section-label">Dish type <span class="ai-only">AI only</span></div>
     <div class="cuisine-pills" id="course-pills">
       <span class="tag-pill" data-tag="Breakfast" data-on-click="toggleTag(this)">🍳 Breakfast</span>
       <span class="tag-pill" data-tag="Appetizer" data-on-click="toggleTag(this)">🥟 Appetizer</span>
@@ -190,7 +190,7 @@
       <span class="tag-pill" data-tag="Drink" data-on-click="toggleTag(this)">🍹 Drink</span>
     </div>
 
-    <div class="pref-section-label">Extras <span class="ai-only">✨ AI only</span></div>
+    <div class="pref-section-label">Extras <span class="ai-only">AI only</span></div>
     <div class="cuisine-pills" id="extra-pills">
       <span class="tag-pill" data-tag="Cooks With Wine" data-on-click="toggleTag(this)">🍷 Cooks With Wine</span>
       <span class="tag-pill" data-tag="Leftover Friendly" data-on-click="toggleTag(this)">♻️ Leftover Friendly</span>
@@ -202,7 +202,7 @@
     <!-- Appliance steering (FoodAssistant-q098 part 1). Declare what you can cook
          with; the AI tailors recipes to that equipment. AI-only, same mechanism
          as the tags above. -->
-    <div class="pref-section-label">Appliances <span class="ai-only">✨ AI only</span></div>
+    <div class="pref-section-label">Appliances <span class="ai-only">AI only</span></div>
     <div class="cuisine-pills" id="appliance-pills">
       <span class="tag-pill" data-tag="Air Fryer" data-on-click="toggleTag(this)">🍟 Air Fryer</span>
       <span class="tag-pill" data-tag="Instant Pot" data-on-click="toggleTag(this)">⏲️ Instant Pot</span>
@@ -220,7 +220,7 @@
 
     <!-- Ingredient include/exclude filter (FoodAssistant-w3s5). Free-text,
          comma-separated; AI-only steering like the tags above. -->
-    <div class="pref-section-label">Ingredients <span class="ai-only">✨ AI only</span></div>
+    <div class="pref-section-label">Ingredients <span class="ai-only">AI only</span></div>
     <div class="ingredient-filter">
       <input type="text" class="form-control form-control-sm" id="pref-include"
              placeholder="Must include, e.g. chicken, basil" data-on-input="savePrefs(); updatePrefLabels();">
@@ -492,7 +492,7 @@ input[type=range].pref-slider {
 }
 .diet-pill {
   padding: 0.2rem 0.65rem;
-  border-radius: 999px;
+  border-radius: 4px;
   border: 1px solid var(--bs-border-color);
   background: var(--bs-secondary-bg);
   font-size: 0.78rem;
@@ -511,7 +511,7 @@ input[type=range].pref-slider {
   font-weight: 600;
   letter-spacing: 0.02em;
   padding: 0.05rem 0.4rem;
-  border-radius: 999px;
+  border-radius: 4px;
   color: var(--bs-info);
   border: 1px solid var(--bs-info);
   vertical-align: middle;
@@ -540,7 +540,7 @@ input[type=range].pref-slider {
 .cuisine-group-label:not(:first-child) { margin-top: 0.35rem; }
 .cuisine-pill {
   padding: 0.2rem 0.65rem;
-  border-radius: 999px;
+  border-radius: 4px;
   border: 1px solid var(--bs-border-color);
   background: var(--bs-secondary-bg);
   font-size: 0.78rem;
@@ -555,7 +555,7 @@ input[type=range].pref-slider {
 }
 .tag-pill {
   padding: 0.2rem 0.65rem;
-  border-radius: 999px;
+  border-radius: 4px;
   border: 1px solid var(--bs-border-color);
   background: var(--bs-secondary-bg);
   font-size: 0.78rem;
@@ -587,7 +587,7 @@ input[type=range].pref-slider {
 /* Cook wizard (FoodAssistant-y3yi): large touch targets for a 1024x600 panel. */
 .cw-panel {
   border: 1px solid var(--bs-border-color);
-  border-radius: 0.6rem;
+  border-radius: 6px;
   background: var(--bs-tertiary-bg);
   padding: 1rem;
 }

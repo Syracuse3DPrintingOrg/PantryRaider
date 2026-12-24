@@ -83,3 +83,44 @@ def test_no_lock_when_pin_unset(client, monkeypatch):
     # /ui/ now redirects to the Glance home; a content page shows the 200.
     r = client.get("/ui/inventory", follow_redirects=False)
     assert r.status_code == 200
+
+
+def test_changing_the_pin_locks_a_browser_that_unlocked_with_the_old_one(client, monkeypatch):
+    monkeypatch.setattr(settings, "kiosk_pin", "1234")
+    client.post("/ui/pin/verify", data={"pin": "1234"}, follow_redirects=False)
+    assert client.get("/ui/inventory", follow_redirects=False).status_code == 200
+    monkeypatch.setattr(settings, "kiosk_pin", "9876")
+    r = client.get("/ui/inventory", follow_redirects=False)
+    assert r.status_code in (302, 303, 307) and "/ui/pin" in r.headers["location"]
+    # The new PIN lets it back in.
+    client.post("/ui/pin/verify", data={"pin": "9876"}, follow_redirects=False)
+    assert client.get("/ui/inventory", follow_redirects=False).status_code == 200
+
+
+def test_a_session_unlocked_before_the_update_is_not_asked_again():
+    # Sessions from before the mark carry a bare True. It counts once and is
+    # replaced by the mark, so an update does not lock every screen.
+    old = settings.kiosk_pin
+    try:
+        settings.kiosk_pin = "1234"
+        session = {"pin_ok": True}
+        assert settings.pin_unlocked(session)
+        assert session["pin_ok"] == settings.pin_stamp()
+        settings.kiosk_pin = "9876"
+        assert not settings.pin_unlocked(session)
+        assert not settings.pin_unlocked({})
+    finally:
+        settings.kiosk_pin = old
+
+
+def test_an_unsaved_signed_in_list_is_reported_once(caplog):
+    import logging
+    from app.services import sessions
+    sessions._state["warned"] = False
+    with caplog.at_level(logging.WARNING, logger=sessions.__name__):
+        sessions._written(None)
+        sessions._written(None)
+    said = [r for r in caplog.records if "could not be saved" in r.getMessage()]
+    assert len(said) == 1
+    sessions._written(12345)
+    assert sessions._state["warned"] is False

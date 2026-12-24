@@ -222,7 +222,12 @@ def test_real_chromium_navigates_over_the_pipe(browser, tmp_path):
         reply = _until(lambda: _navigate(sock, "/ui/add"), 60, step=1.0)
         assert reply == {"ok": True}, log.read_text(errors="replace")[-2000:]
         assert app.saw("/ui/add", 60), app.paths
-        assert "9222" not in log.read_text(errors="replace")
+        # The debugging port must never be opened. Look for the port as an
+        # address or a flag value: the bare digits also turn up by chance in
+        # Chromium's own log stamps (a process id, a time of day).
+        said = log.read_text(errors="replace")
+        for opened in ("127.0.0.1:9222", "localhost:9222", "[::1]:9222", "port=9222"):
+            assert opened not in said, opened
 
         os.kill(proc.pid, signal.SIGTERM)
         proc.wait(timeout=15)

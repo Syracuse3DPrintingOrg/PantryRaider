@@ -62,6 +62,7 @@
   </style>
   {% endif %}
   <link href="static/vendor/bootstrap-icons.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="static/css/radius.css?v={{ version }}">
   <link rel="icon" type="image/svg+xml" href="static/icons/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="static/icons/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="static/icons/favicon-16.png">
@@ -130,7 +131,7 @@
     .editor-dense .editor-block { margin-bottom: 0.85rem; }
     .editor-dense .editor-block:last-child { margin-bottom: 0; }
     .editor-dense .block-head { font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.35rem; }
-    .section-card { background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); border-radius: 0.75rem; padding: 1.5rem; margin-bottom: 1.25rem; }
+    .section-card { background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); border-radius: 6px; padding: 1.5rem; margin-bottom: 1.25rem; }
     .section-title { font-size: 1.05rem; font-weight: 600; margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem; }
     .pane-intro { font-size: 0.85rem; color: var(--bs-secondary-color); margin: -0.25rem 0 1rem; }
     /* Sub-header inside a section card, matching the editor-dense block-head
@@ -139,6 +140,8 @@
     /* A section card that matches the active settings search is outlined so
        the hit is findable inside a long pane. */
     .section-card.search-hit { border-color: var(--bs-primary); box-shadow: 0 0 0 1px var(--bs-primary); }
+    .set-panel.search-hit { border-color: var(--bs-primary); box-shadow: 0 0 0 1px var(--bs-primary); }
+    .set-row.search-hit { outline: 2px solid var(--bs-primary); outline-offset: 2px; border-radius: 4px; }
     .test-result { font-size: 0.82rem; margin-top: 0.4rem; min-height: 1.2rem; }
     .badge-req { font-size: 0.65rem; vertical-align: middle; }
     .logo { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.5px; }
@@ -185,11 +188,11 @@
     .wiz-connector { flex: 1; height: 2px; background: var(--bs-border-color); max-width: 40px; margin-bottom: 1.1rem; }
     .wiz-connector.done { background: var(--bs-success); }
     /* Wizard cards */
-    .wiz-card { background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); border-radius: 0.75rem; padding: 2rem; }
+    .wiz-card { background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); border-radius: 6px; padding: 2rem; }
     .wiz-card-title { font-size: 1.35rem; font-weight: 700; margin-bottom: 0.4rem; }
     .wiz-card-sub { color: var(--bs-secondary-color); margin-bottom: 1.5rem; font-size: 0.9rem; }
     /* Install mode buttons */
-    .install-card { border: 2px solid var(--bs-border-color); border-radius: 0.6rem; padding: 1.25rem 1rem; cursor: pointer; transition: border-color 0.15s, background 0.15s; text-align: center; }
+    .install-card { border: 2px solid var(--bs-border-color); border-radius: 6px; padding: 1.25rem 1rem; cursor: pointer; transition: border-color 0.15s, background 0.15s; text-align: center; }
     .install-card:hover { border-color: var(--bs-primary); }
     .install-card:focus-visible { outline: 2px solid var(--pr-pink-soft, #ff4d97); outline-offset: 2px; }
     /* The step heading takes focus when a step opens; it is not a control, so no ring. */
@@ -238,7 +241,7 @@
        the /ui pages, and it builds on the existing theme tokens (Bootstrap CSS
        vars plus the brand accent) so it retints with the chosen theme. The
        accent (pink) is kept separate from the semantic state colours. */
-    .setup-wrap .set-panel { border: 1px solid var(--bs-border-color); border-radius: 0.75rem;
+    .setup-wrap .set-panel { border: 1px solid var(--bs-border-color); border-radius: 6px;
                              background: var(--bs-tertiary-bg); margin-bottom: 1rem; overflow: hidden; }
     .setup-wrap .set-panel-head { display: flex; align-items: flex-start; gap: 0.75rem;
                                   padding: 0.8rem 1rem; border-bottom: 1px solid var(--bs-border-color); }
@@ -261,13 +264,13 @@
     }
     /* State pills: semantic colours, kept separate from the pink accent. */
     .setup-wrap .set-pill { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.72rem;
-                            font-weight: 600; padding: 0.15rem 0.55rem; border-radius: 999px; white-space: nowrap; }
-    .setup-wrap .set-pill-good { background: rgba(var(--bs-success-rgb), 0.16); color: var(--bs-success); }
+                            font-weight: 600; padding: 0.15rem 0.55rem; border-radius: 4px; white-space: nowrap; }
+    .setup-wrap .set-pill-good { background: rgba(var(--bs-success-rgb), 0.16); color: var(--bs-success-text-emphasis); }
     .setup-wrap .set-pill-neutral { background: var(--bs-secondary-bg); color: var(--bs-secondary-color); }
-    .setup-wrap .set-pill-pink { background: rgba(var(--bs-primary-rgb), 0.16); color: var(--bs-primary); }
-    .setup-wrap .set-pill-warn { background: rgba(var(--bs-warning-rgb), 0.18); color: var(--bs-warning); }
+    .setup-wrap .set-pill-pink { background: rgba(var(--bs-primary-rgb), 0.16); color: var(--bs-primary-text-emphasis); }
+    .setup-wrap .set-pill-warn { background: rgba(var(--bs-warning-rgb), 0.18); color: var(--bs-warning-text-emphasis); }
     /* Red state pill for the Status dashboard (unreachable / error). */
-    .setup-wrap .set-pill-bad { background: rgba(var(--bs-danger-rgb), 0.16); color: var(--bs-danger); }
+    .setup-wrap .set-pill-bad { background: rgba(var(--bs-danger-rgb), 0.16); color: var(--bs-danger-text-emphasis); }
     /* The sensors pane's section pills follow the theme accent when active
        (Bootstrap's compiled outline-primary active colors stay stock blue
        even when a theme overrides the primary variable). */
@@ -305,11 +308,11 @@
                                  color: var(--bs-secondary-color); margin-bottom: 0.6rem; }
     .setup-wrap .ov-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.75rem; }
     .setup-wrap .ov-card { display: flex; gap: 0.75rem; text-align: left; align-items: flex-start; padding: 0.9rem;
-                           border: 1px solid var(--bs-border-color); border-radius: 0.7rem; background: var(--bs-tertiary-bg);
+                           border: 1px solid var(--bs-border-color); border-radius: 6px; background: var(--bs-tertiary-bg);
                            cursor: pointer; transition: border-color 0.15s, transform 0.05s; width: 100%; color: inherit; }
     .setup-wrap .ov-card:hover { border-color: var(--bs-primary); }
     .setup-wrap .ov-card:active { transform: translateY(1px); }
-    .setup-wrap .ov-card-icon { flex: 0 0 auto; width: 2.2rem; height: 2.2rem; border-radius: 0.55rem;
+    .setup-wrap .ov-card-icon { flex: 0 0 auto; width: 2.2rem; height: 2.2rem; border-radius: 6px;
                                 display: flex; align-items: center; justify-content: center; font-size: 1.1rem;
                                 background: rgba(var(--bs-primary-rgb), 0.12); color: var(--bs-primary); }
     .setup-wrap .ov-card-main { display: flex; flex-direction: column; }

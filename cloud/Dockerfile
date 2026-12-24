@@ -1,7 +1,7 @@
 # The base is pinned by digest so a rebuild of the same commit starts from the
 # same bytes. The tag stays in front of the digest so Dependabot can see which
 # line this tracks and propose the next digest as a reviewable change.
-FROM python:3.12-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f AS repo
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS repo
 
 # The release number comes from the app's own config.py, one level above this
 # directory. docker-compose.yml passes the repo root as the "repo" build
@@ -10,7 +10,7 @@ FROM python:3.12-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4d
 # instead of failing to build.
 RUN mkdir -p /service/app && touch /service/app/config.py
 
-FROM python:3.12-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
 
 WORKDIR /app
 
@@ -24,7 +24,7 @@ RUN apt-get update \
 # installs, so every build resolves the same versions and a wheel that changed
 # underneath its version number fails the build instead of shipping. Regenerate
 # the lock whenever requirements.txt changes:
-#   uv pip compile cloud/requirements.txt --universal --python-version 3.12 \
+#   uv pip compile cloud/requirements.txt --universal --python-version 3.15 \
 #     --generate-hashes -o cloud/requirements.lock
 # cloud/tests/test_requirements_lock.py catches a forgotten one.
 COPY requirements.txt requirements.lock ./

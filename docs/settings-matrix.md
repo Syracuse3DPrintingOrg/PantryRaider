@@ -561,7 +561,7 @@ device keeps a stable identity. `remote_server_ip`, `remote_server_host`, and
 `satellite_last_sync` are written by the sync process, not edited by hand.
 
 `hosted_stack_parked` and `hosted_config_snapshot` back the mode switch on a Pi
-Hosted appliance (Settings, Advanced, "Run as a satellite"). Switching
+Hosted appliance (Settings, Advanced, "Satellite mode"). Switching
 pauses the local Grocy/Mealie containers (data kept on the device), snapshots
 the backend settings the satellite sync will overwrite, and flips the mode to
 `pi_remote`. On a switched device the Advanced section offers "Switch back to

@@ -164,6 +164,10 @@ def resolve_choice(answer, candidates) -> dict | None:
     rest = [w for w in words if w not in ("the", "number", "option", "one", "choice",
                                          "recipe", "please", "pick", "i", "want", "go",
                                          "with", "s", "that", "let", "lets", "do")]
+    if not rest and "one" in words:
+        # "one", "number one", "option one": the filler filter above took the
+        # only word that mattered.
+        rest = ["one"]
     if len(rest) == 1 and rest[0] in _ORDINALS:
         idx = _ORDINALS[rest[0]]
         if -len(rows) <= idx < len(rows):

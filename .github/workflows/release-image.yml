@@ -74,6 +74,13 @@ jobs:
           PIOS_OVERRIDE: ${{ github.event.inputs.pios_url }}
         run: |
           set -euo pipefail
+          # A release is built on the pinned base image and nothing else. The
+          # override is for trying a newer base in a run that publishes
+          # nothing.
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ -n "${PIOS_OVERRIDE}" ]; then
+            echo "::error::A base image override cannot be used on a release tag."
+            exit 1
+          fi
           URL="${PIOS_OVERRIDE:-$PIOS_URL}"
           NAME="$(basename "$URL")"
           echo "Downloading $URL"
@@ -152,7 +159,7 @@ jobs:
         # when they collide this step can fail after uploading. The next step
         # repairs the release and fails the run if the image is not on it.
         continue-on-error: true
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5  # v3.0.6
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}

@@ -49,7 +49,7 @@ guess. For what happens to your data specifically, see the
   running on the device was let in without a key; that trust ends by itself
   once the screen, the Stream Deck and the sensor reader have all signed in on
   their own and a week passes without anything else needing it. Settings,
-  Security, This device's own programs shows where it stands, can end it now,
+  Security, Local programs shows where it stands, can end it now,
   or can let programs on the device in without a key for another 7 days. A
   server that runs none of these programs (no kitchen screen, Stream Deck or
   sensor reader, which is every Docker, Unraid or add-on install without them)

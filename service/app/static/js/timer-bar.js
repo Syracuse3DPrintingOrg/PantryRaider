@@ -47,8 +47,7 @@
     'font-family:inherit}' +
     '.tb-fill{position:absolute;top:0;left:0;bottom:0;width:0;border-radius:0 ' + HEIGHT + 'px ' + HEIGHT + 'px 0;' +
     'background:#F2006E;background:' + ACCENT + ';' +
-    'background:linear-gradient(90deg,color-mix(in srgb,' + ACCENT + ' 55%,#000) 0%,' + ACCENT + ' 100%);' +
-    'box-shadow:0 0 18px ' + ACCENT + ';transition:width 1s linear}' +
+    'transition:width 1s linear}' +
     '.tb-text{position:absolute;top:0;left:0;right:0;line-height:' + HEIGHT + 'px;text-align:center;' +
     'color:#fff;font-size:' + TEXT_PX + 'px;font-weight:700;letter-spacing:.02em;white-space:nowrap;overflow:hidden;' +
     'text-overflow:ellipsis;text-shadow:0 1px 3px rgba(0,0,0,.75);padding:0 64px}' +
@@ -162,10 +161,38 @@
     };
     try { xhr.send(null); } catch (e) { busy = false; }
   }
-  function pollLoop() { poll(); setTimeout(pollLoop, POLL_MS); }
+  // Where the page already reads its status in one request (kiosk-status.js),
+  // the timers arrive with it, and this bar asks for nothing of its own. It
+  // goes back to its own request only if that stops bringing timers.
+  var fedAt = 0;
+  function take(list) {
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].running && typeof list[i].remaining_seconds === 'number') {
+        skew = (list[i].deadline_epoch - list[i].remaining_seconds) - Date.now() / 1000;
+        break;
+      }
+    }
+    timers = list;
+    draw();
+  }
+  function pollLoop() {
+    if (Date.now() - fedAt > 3 * POLL_MS) poll();
+    setTimeout(pollLoop, POLL_MS);
+  }
   function tickLoop() { if (timers.length) draw(); setTimeout(tickLoop, 1000); }
   function begin() { pollLoop(); tickLoop(); }
   if (document.body) begin();
   else document.addEventListener('DOMContentLoaded', begin);
+  // kiosk-status.js is deferred, so it is only there once the page has loaded.
+  function listen() {
+    if (!window.PRKioskStatus || !window.PRKioskStatus.subscribe) return;
+    window.PRKioskStatus.subscribe(function (status) {
+      if (!status || !status.timers || !status.timers.timers) return;
+      fedAt = Date.now();
+      try { take(status.timers.timers); } catch (e) { /* keep what we have */ }
+    }, { interval: POLL_MS });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', listen);
+  else listen();
   document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
 })();

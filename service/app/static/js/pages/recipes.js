@@ -88,7 +88,7 @@ function recipeRow(r) {
                     data-on-click="openShare(${slugArg}, ${nameArg})">
               <i class="bi bi-share me-1"></i>Share
             </button>
-            <button class="btn btn-sm btn-outline-primary" title="Make this the Current Recipe"
+            <button class="btn btn-sm btn-outline-primary" title="Start cooking this recipe"
                     data-on-click="setCurrentFromMealie(${slugArg}, this)">
               <i class="bi bi-fire me-1"></i>Cook
             </button>
@@ -131,7 +131,7 @@ function recipeRow(r) {
                   data-on-click="saveExternal(${idArg}, ${srcArg}, this)">
             <i class="bi bi-download me-1"></i>Save
           </button>
-          <button class="btn btn-sm btn-outline-primary" title="Save it and make it the Current Recipe"
+          <button class="btn btn-sm btn-outline-primary" title="Save it and start cooking it"
                   data-on-click="cookExternal(${idArg}, ${srcArg}, this)">
             <i class="bi bi-fire me-1"></i>Cook
           </button>
@@ -754,8 +754,49 @@ function openEditor(recipe = null, note = '', slug = null) {
   fillEditorFields(recipe);
   resetImageField(recipe);
   document.getElementById('editor-error').classList.add('d-none');
-  new bootstrap.Modal(document.getElementById('editorModal')).show();
+  // A draft read from a photo or a web page is unsaved work from the start;
+  // an existing recipe or a blank one is unchanged until something is typed.
+  editorBaseline = (recipe && !slug) ? null : editorState();
+  editorLeaving = false;
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('editorModal')).show();
 }
+
+// What the editor held when it opened (null: everything in it is unsaved),
+// and whether a close has been agreed to. A tap outside the window, Escape
+// and the close button all go through hide.bs.modal below.
+let editorBaseline = '';
+let editorLeaving = false;
+
+function editorState() {
+  const file = document.getElementById('ed-image');
+  return JSON.stringify([editorToRecipe(), file && file.files && file.files.length ? 1 : 0]);
+}
+
+function editorChanged() {
+  const modal = document.getElementById('editorModal');
+  if (!modal || !modal.classList.contains('show')) return false;
+  return editorBaseline === null || editorState() !== editorBaseline;
+}
+
+(function guardEditor() {
+  const modal = document.getElementById('editorModal');
+  if (!modal) return;
+  modal.addEventListener('hide.bs.modal', function (e) {
+    if (editorLeaving || !editorChanged()) return;
+    e.preventDefault();
+    PR.confirmBox('What you typed for this recipe has not been saved.',
+                  { title: 'Close without saving?', ok: 'Discard changes' })
+      .then(function (ok) {
+        if (!ok) return;
+        editorLeaving = true;
+        bootstrap.Modal.getOrCreateInstance(modal).hide();
+      });
+  });
+  window.addEventListener('beforeunload', function (e) {
+    if (editorChanged()) { e.preventDefault(); e.returnValue = ''; return ''; }
+  });
+  (window.PRUnsaved = window.PRUnsaved || []).push(editorChanged);
+})();
 
 // Reset the editor's image field for a fresh open: no file chosen, no removal
 // queued, and the current photo (when editing a recipe that has one) shown as
@@ -861,6 +902,7 @@ async function saveRecipe() {
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || d.message || r.statusText);
     await saveEditorImage(d.slug);
+    editorLeaving = true;  // saved: nothing to ask about
     bootstrap.Modal.getInstance(document.getElementById('editorModal')).hide();
     loadRecipes();
   } catch (e) {

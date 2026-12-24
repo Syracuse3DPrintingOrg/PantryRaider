@@ -99,6 +99,19 @@ def pressed_keys(bulk: int) -> tuple[int, ...]:
                  if not (value >> pin) & 1)
 
 
+def doubtful_read(previous: tuple[int, ...], current: tuple[int, ...]) -> bool:
+    """True for a read that says every key went down at once.
+
+    A key that is down reads 0, and so does a read that failed or came back
+    short (the chip can answer all zeros right after the LEDs are written,
+    which a running timer does many times a second). Taken at face value that
+    presses all four keys together. Nobody goes from fewer than three keys
+    held to all four within one scan, so such a read is only believed when
+    the next scan says the same.
+    """
+    return len(current) == len(KEY_PINS) and len(previous) < len(KEY_PINS) - 1
+
+
 def key_events(previous: tuple[int, ...], current: tuple[int, ...]) -> tuple[int, ...]:
     """The keys newly pressed between two scans.
 
@@ -373,6 +386,7 @@ class NeoKey:
         # The last frame written, so an unchanged mode costs no bus traffic.
         self._last_colors: list | None = None
         self._held: tuple[int, ...] = ()
+        self._doubted = False
 
     def begin(self) -> None:
         """Set the keys up as pulled-up inputs and the LEDs as a strip.
@@ -390,6 +404,10 @@ class NeoKey:
         if not self._ready:
             self.begin()
         current = pressed_keys(self.seesaw.digital_read_bulk())
+        if doubtful_read(self._held, current) and not self._doubted:
+            self._doubted = True   # wait for the next scan to agree
+            return ()
+        self._doubted = False
         fresh = key_events(self._held, current)
         self._held = current
         return swallow_repeats(last_fired, fresh, now)

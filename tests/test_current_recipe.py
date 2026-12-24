@@ -233,3 +233,31 @@ def test_print_quick_facts_show_real_mealie_servings():
     assert print_document.format_quick_facts(_SCRAPED) == (
         "Prep 10 minutes | Cook 20 minutes | Serves 12 items")
     assert print_document.format_quick_facts(_UI_SERVINGS) == "Serves 4"
+
+
+@pytest.mark.parametrize("factor", ["inf", float("inf"), "nan", "-inf", "1e999"])
+def test_scale_ignores_a_factor_that_is_not_finite(factor):
+    """Infinity parses as a number and is above zero, but it cannot be sent
+    back as JSON, so the page would stop loading until the recipe was cleared."""
+    import json
+    current_recipe.set_active({"title": "x", "servings": 2,
+                               "ingredients": [{"name": "Flour", "quantity": 100}]})
+    current_recipe.scale_servings(3)
+    out = current_recipe.scale_servings(factor)
+    assert out["servings_scale"] == 3
+    json.dumps(out, allow_nan=False)
+
+
+@pytest.mark.parametrize("quantity", ["inf", "nan", float("inf")])
+def test_a_quantity_that_is_not_finite_is_shown_as_written(quantity):
+    import json
+    out = current_recipe.set_active({"title": "x", "servings": 1, "ingredients": [
+        {"name": "Salt", "quantity": quantity}]})
+    assert out["ingredients"][0]["scaled_quantity"] is None
+    json.dumps(out, allow_nan=False)
+
+
+@pytest.mark.parametrize("stored", [float("inf"), "nan", -1, "lots", None, 0])
+def test_a_saved_scale_that_is_not_usable_loads_as_one(stored):
+    recipe = current_recipe._from_stored({"title": "x", "servings_scale": stored})
+    assert recipe.servings_scale == 1.0

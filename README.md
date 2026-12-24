@@ -74,7 +74,7 @@ All AI features are optional. You can run Pantry Raider without any AI provider 
 - **Barcode lookup**: scan barcodes with a full-screen phone camera scanner that keeps scanning from one item to the next, a USB/wireless scanner, or manual entry; products you set up in Grocy come in with your own names and units, then barcode fixes other kitchens agreed on (a copy ships with every release, and sharing your own is opt-in), then Open Food Facts with optional AI cleanup for messy product names
 - **Expiry defaults**: an editable rules table fills in best-by dates automatically based on product type; all values are overridable before import, and a product you keep throwing out gets shorter dates on its own (learned on your device, never longer, never for the freezer)
 - **Expiring list and waste tracking**: an urgency-sorted Expiring page with a sniff test that keeps still-good food 1, 3, or 5 more days (never offered on hard expiration dates), a toss button that records spoiled food as waste rather than eaten, a Waste summary of your most-tossed items, and a one-tap Opened button on the Inventory dashboard that switches an item to its after-opening shelf life
-- **Recipe suggestions**: "What Can I Cook?" ranks your recipes by how much of them you already have in stock; items expiring soon float to the top, and an ingredient matches your stock under its other name (scallions and green onions, courgette and zucchini)
+- **Recipe suggestions**: Cook ranks your recipes by how much of them you already have in stock; items expiring soon float to the top, and an ingredient matches your stock under its other name (scallions and green onions, courgette and zucchini)
 - **Recipe import**: import from any webpage, photograph a recipe card or handwritten note, load a recipe file (generic recipe JSON, a schema.org Recipe JSON-LD file, or a Mealie export), browse TheMealDB, or have the AI write a recipe from scratch
 - **On the Line (Current Recipe)**: set any recipe (from your library, an import, or AI-generated) as the active one with a "Cook" button, and the app holds it server-side with servings scaling and step-by-step instructions; step durations like "simmer 20 minutes" become ready-to-start named timers shared across surfaces, surfaced in a floating timer window and on the Stream Deck's timer keys
 - **Manage**: one page for the scanner with four mode tiles (Stock up, Use stock, Shopping list, Audit stock) that are the shared scanner mode itself, so picking a mode switches every scanner and Stream Deck mode key at once; consuming by barcode links unrecorded barcodes to their product on the fly, and an Open on phone button shows a QR code that jumps the page to your phone's camera and keyboard
@@ -223,7 +223,7 @@ timezone from the device itself during setup.
 
 ## Configuration
 
-The web setup wizard at `/setup` is the recommended way to configure the app. Settings are saved to `service/data/settings.json` and persist across container restarts.
+The web setup wizard at `/setup` is the recommended way to configure the app. Settings are saved to `settings.json` in the app data folder (`data/` beside the compose file on an installed server or a Pi, `service/data/` in a clone of this repository) and persist across container restarts.
 
 To pin values via environment variables (useful for scripted installs):
 
@@ -316,7 +316,7 @@ curl -fsSL https://raw.githubusercontent.com/Syracuse3DPrintingOrg/PantryRaider/
 docker compose --profile with-grocy up -d   # use the same --profile flags you started with
 ```
 
-Your `.env` and data are kept, and everything starts again on the new file. Keep the backup until everything works on the new version. If you edited your compose file by hand, change only the watchtower `image:` line to `ghcr.io/nicholas-fedor/watchtower:1.23.2` instead. The new file also scopes the updater to Pantry Raider with a `com.centurylinklabs.watchtower.scope=foodassistant` label on the app and on the updater, plus `WATCHTOWER_SCOPE=foodassistant` on the updater; if you copy those over, add them to both containers together, or updates stop.
+Your `.env` and data are kept, and everything starts again on the new file. Keep the backup until everything works on the new version. If you edited your compose file by hand, change only the watchtower `image:` line to `ghcr.io/nicholas-fedor/watchtower:1.25.0` instead. The new file also scopes the updater to Pantry Raider with a `com.centurylinklabs.watchtower.scope=foodassistant` label on the app and on the updater, plus `WATCHTOWER_SCOPE=foodassistant` on the updater; if you copy those over, add them to both containers together, or updates stop.
 
 Watchtower needs the Docker socket, which is host-root-equivalent access; that is the tradeoff for hands-off updates on a server with no host bridge. To keep that access narrow, Watchtower sits on its own private network shared only with Pantry Raider, so nothing else in the stack (Grocy, Mealie, Ollama, CUPS, Beszel) can reach it. The daily check runs on Watchtower's own schedule and is separate from the update switches in Settings, which control the app's own update notice.
 
@@ -338,10 +338,10 @@ Every bundled service other than Pantry Raider itself (Grocy, Mealie, Ollama, th
 | Service | Image | Tag | Notes |
 |---------|-------|-----|-------|
 | Grocy   | `lscr.io/linuxserver/grocy` | `v4.7.1-ls346` | Upgrades its database on first start; see the Grocy note below |
-| Mealie  | `ghcr.io/mealie-recipes/mealie` | `v3.29.0` | Upgrades its database on first start |
-| Ollama  | `ollama/ollama` | `0.40.10` | Answers only on this machine. Converts downloaded models on first use, so an older version needs them pulled again |
-| Updater (server only) | `ghcr.io/nicholas-fedor/watchtower` | `1.23.2` | Moves when you download the current `docker-compose.prod.yml` |
-| Beszel hub and agent | `henrygd/beszel`, `henrygd/beszel-agent` | `0.21.1` | Always use the same tag for both; the hub's data upgrades in place |
+| Mealie  | `ghcr.io/mealie-recipes/mealie` | `v3.33.0` | Upgrades its database on first start |
+| Ollama  | `ollama/ollama` | `0.40.22` | Answers only on this machine. Converts downloaded models on first use, so an older version needs them pulled again |
+| Updater (server only) | `ghcr.io/nicholas-fedor/watchtower` | `1.25.0` | Moves when you download the current `docker-compose.prod.yml` |
+| Beszel hub and agent | `henrygd/beszel`, `henrygd/beszel-agent` | `0.21.2` | Always use the same tag for both; the hub's data upgrades in place |
 | CUPS    | `olbat/cupsd` | pinned by digest | The digest of a dated tag; refresh it every few months |
 | Print service connection | `CUPS_SERVER` | `/run/cups/cups.sock` | The app reaches the print service through a shared socket. A compose file from before 0.21 uses `cups:631` instead; see [Update your print service](docs/printing.md#update-your-print-service) |
 
@@ -364,17 +364,17 @@ Check each project's release notes before a major bump; Mealie in particular has
 The two files have to move together. Change a pin in `requirements.txt` and regenerate the lock in the same commit with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv pip compile service/requirements.txt --universal --python-version 3.12 --generate-hashes -o service/requirements.lock
+uv pip compile service/requirements.txt --universal --python-version 3.15 --generate-hashes -o service/requirements.lock
 # add --upgrade to also refresh the transitive versions
 ```
 
 `--universal` is not optional: the published image is built for both `linux/amd64` and `linux/arm64`, and a lock compiled for one architecture omits the environment markers the other needs. `pip-compile` from pip-tools has no equivalent, so use uv here. `tests/test_requirements_lock.py` fails when a pin is missing from the lock, when a pin is not exact, or when the Dockerfile stops installing from the lock.
 
-Check the result on both architectures before committing it:
+Check the result on both architectures before committing it. The image is Debian trixie, so check against `manylinux_2_28`: some wheels in the lock (cbor2, for one) are only published for that and newer, and an older platform tag reports them as missing when the image would install them fine.
 
 ```bash
-uv pip install --python-platform x86_64-manylinux2014 --dry-run --require-hashes -r service/requirements.lock
-uv pip install --python-platform aarch64-manylinux2014 --dry-run --require-hashes -r service/requirements.lock
+uv pip install --python-version 3.15 --python-platform x86_64-manylinux_2_28 --dry-run --require-hashes -r service/requirements.lock --target /tmp/lock-check
+uv pip install --python-version 3.15 --python-platform aarch64-manylinux_2_28 --dry-run --require-hashes -r service/requirements.lock --target /tmp/lock-check
 ```
 
 To install exactly the locked set in a venv: `uv pip sync service/requirements.lock` (or `pip install --require-hashes -r service/requirements.lock`).
@@ -395,7 +395,7 @@ To install exactly the locked set in a venv: `uv pip sync service/requirements.l
 These pages are published at [docs.pantryraider.app](https://docs.pantryraider.app), built with MkDocs (`mkdocs.yml`). MkDocs and its theme are dev-only tools and are not part of the runtime requirements. To preview the site:
 
 ```bash
-pip install mkdocs-material==9.7.7   # the version the published site uses
+pip install mkdocs-material==9.8.2   # the version the published site uses
 mkdocs serve   # then open http://127.0.0.1:8000
 ```
 

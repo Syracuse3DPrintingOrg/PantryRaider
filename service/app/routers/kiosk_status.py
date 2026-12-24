@@ -70,6 +70,10 @@ _health_cache = TTLCache(60.0)
 # of the poll (this device's own events, alert count, health and presence)
 # still reaches the glass in time.
 _FIELD_DEADLINE_SECS = 10.0
+# The host bridge is on this device and answers in milliseconds. One that
+# does not is given this long per field, so activity plus health can never
+# add up to more than the page waits for the whole poll.
+_BRIDGE_DEADLINE_SECS = 3.0
 
 
 def _json_of(result):
@@ -136,13 +140,15 @@ async def _device_fields(out: dict, admin: bool, kiosk: bool,
     from ..routers import setup as setup_router
     if want_activity:
         try:
-            out["activity"] = await setup_router.kiosk_activity_state()
+            out["activity"] = await asyncio.wait_for(
+                setup_router.kiosk_activity_state(), _BRIDGE_DEADLINE_SECS)
         except Exception:
             pass
     try:
         health = _health_cache.get()
         if health is None:
-            health = await setup_router.system_health()
+            health = await asyncio.wait_for(
+                setup_router.system_health(), _BRIDGE_DEADLINE_SECS)
             _health_cache.set(health)
         out["health"] = health
     except Exception:
@@ -192,7 +198,9 @@ async def _gather_local(request: Request, since: int, want_expiring: bool,
     except Exception:
         pass
     try:
-        counts["actions"] = int((await ai_router.count_items(request, db)).get("count", 0))
+        # Counted from what is stored: the once-a-minute refresh from Grocy
+        # runs beside the poll, never inside it.
+        counts["actions"] = int((await ai_router.count_stored(db)).get("count", 0))
     except Exception:
         pass
     try:

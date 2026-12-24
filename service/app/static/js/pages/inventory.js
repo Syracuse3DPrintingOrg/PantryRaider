@@ -100,6 +100,26 @@ function amountText(x) {
   return n % 1 === 0 ? n : n.toFixed(1);
 }
 
+// The row's amount as shown: "2 Bottles", or with a package size "2 × 64 fl oz".
+function qtyText(item) {
+  const amount = amountText(item.amount);
+  if (item.package_label) return `${amount} \u00d7 ${item.package_label}`;
+  return `${amount}${item.unit ? ' ' + unitLabel(item) : ''}`;
+}
+
+// The amount's tooltip: what a package size adds up to ("128 fl oz in all,
+// 2 Bottles of 64 fl oz"), and the product's total when this row is one date.
+function qtyTitle(item, oneDate) {
+  const parts = [];
+  if (item.package_label && item.package_size) {
+    const total = Number(item.amount) * Number(item.package_size);
+    const unit = item.package_label.replace(/^[\d.]+\s*/, '');
+    parts.push(`${amountText(total)} ${unit} in all, ${amountText(item.amount)}${item.unit ? ' ' + unitLabel(item) : ''} of ${item.package_label}`);
+  }
+  if (oneDate && item.product_amount != null) parts.push(`${amountText(item.product_amount)} in all`);
+  return parts.join('; ');
+}
+
 
 function renderPanel(panelId, countId, items, bucket) {
   const el = document.getElementById(panelId);
@@ -135,11 +155,11 @@ function renderPanel(panelId, countId, items, bucket) {
         ${item.best_by_dates && item.best_by_dates.length > 1 ? bestByLine(item.best_by_dates) : ''}
       </div>
       ${showAdded && item.added_date ? `<span class="item-qty">${PR.esc(item.added_date.slice(0,10))}</span>` : ''}
-      <span class="item-qty"${bbd && item.product_amount != null ? ` title="${amountText(item.product_amount)} in all"` : ''}>${item.amount % 1 === 0 ? item.amount : item.amount.toFixed(1)}${item.unit ? ' ' + PR.esc(unitLabel(item)) : ''}</span>
+      <span class="item-qty"${qtyTitle(item, !!bbd) ? ` title="${PR.esc(qtyTitle(item, !!bbd))}"` : ''}>${PR.esc(qtyText(item))}</span>
       ${item.amount_opened > 0 ? `<span class="expiry-badge badge-opened" title="${item.amount_opened % 1 === 0 ? item.amount_opened : item.amount_opened.toFixed(1)} of these ${PR.esc(item.name)} already open">Opened</span>` : ''}
       ${expiryBadge(item)}
       ${WALL ? wallRowActions(item, loc, bbdArg, named, where) : `<div class="item-actions">
-      <button class="btn btn-outline-secondary btn-icon" title="Edit category / expiry"
+      <button class="btn btn-outline-secondary btn-icon" title="Edit amount, category or best-by date"
               aria-label="Edit ${PR.esc(named)}"
               data-on-click="openEditModal(${item.product_id}, ${loc}, ${bbdArg})">
         <i class="bi bi-pencil"></i>
@@ -280,7 +300,7 @@ function rowIsStale(e, bestBy) {
 }
 
 // Edit modal
-let editTarget = null;  // { productId, locationId, fromBestBy, shownBestBy }
+let editTarget = null;  // { productId, locationId, fromBestBy, shownBestBy, rowBestBy, shownAmount, rowAmount }
 
 // The template's built-in categories, read once so they stay on offer even
 // before a Grocy group of that name exists (saving one creates it).
@@ -327,10 +347,19 @@ function openEditModal(productId, locationId, bestBy) {
     catSel.add(opt);
   }
 
+  // The row's own amount in its own unit. Saving a new one books the
+  // difference as a correction on just this row's stock.
+  const amountInput = document.getElementById('editAmount');
+  amountInput.value = String(amountText(item.amount));
+  const unit = unitLabel(item);
+  document.getElementById('editAmountUnit').textContent = unit;
+  document.getElementById('editAmountUnit').hidden = !unit;
+
   // Remembered as shown, so Save can tell whether the date was changed.
   const dateInput = document.getElementById('editBestBy');
   dateInput.value = item.best_before_date || '';
-  editTarget = { productId, locationId, fromBestBy: scope, shownBestBy: dateInput.value };
+  editTarget = { productId, locationId, fromBestBy: scope, shownBestBy: dateInput.value,
+                 rowBestBy: bestBy, shownAmount: amountInput.value, rowAmount: item.amount };
   new bootstrap.Modal(document.getElementById('editModal')).show();
 }
 
@@ -342,6 +371,18 @@ async function saveEdit() {
   const btn = document.getElementById('editSaveBtn');
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving…';
+
+  // An amount is sent only when it was changed, and before the other edits,
+  // while the row still has the place and date it was opened with.
+  const typed = document.getElementById('editAmount').value.trim();
+  const newAmount = typed === '' ? NaN : Number(typed);
+  const amountChanged = typed !== target.shownAmount;
+  if (amountChanged && !(Number.isFinite(newAmount) && newAmount >= 0)) {
+    showToast('Enter an amount of 0 or more.', true);
+    btn.disabled = false;
+    btn.innerHTML = '<i class="bi bi-check2 me-1"></i>Save';
+    return;
+  }
 
   const category = document.getElementById('editCategory').value || null;
   // A best-by date is written onto every stock entry of the product, so it is
@@ -358,12 +399,36 @@ async function saveEdit() {
   }
 
   try {
-    const r = await fetch(`inventory/edit/${target.productId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!r.ok) throw refused(r, await prErrText(r));
+    if (amountChanged) {
+      const a = await fetch(`inventory/amount/${target.productId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: newAmount,
+          location_id: target.locationId || null,
+          best_before_date: target.rowBestBy || null,
+          expected_amount: target.rowAmount,
+        }),
+      });
+      if (!a.ok) {
+        const err = refused(a, await prErrText(a));
+        // A row that changed or went since the page loaded is read again.
+        err.stale = a.status === 404 || a.status === 409;
+        throw err;
+      }
+      // Done, so trying Save again after a failed edit below leaves it be.
+      target.shownAmount = typed;
+      target.rowAmount = newAmount;
+    }
+    // Set to 0, the row is gone, so there is nothing left to edit.
+    if (!(amountChanged && newAmount === 0)) {
+      const r = await fetch(`inventory/edit/${target.productId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw refused(r, await prErrText(r));
+    }
     bootstrap.Modal.getInstance(document.getElementById('editModal')).hide();
     if (editTarget === target) editTarget = null;
     showToast('✓ Item updated');
@@ -372,7 +437,7 @@ async function saveEdit() {
     // The window stays open with its row, so Save can simply be tried again,
     // unless that row is stale: then it closes on the fresh list.
     showToast(`Save failed: ${e.message}`, true);
-    if (rowIsStale(e, target.fromBestBy)) {
+    if (e.stale || rowIsStale(e, target.fromBestBy)) {
       bootstrap.Modal.getInstance(document.getElementById('editModal')).hide();
       if (editTarget === target) editTarget = null;
       await loadDashboard();

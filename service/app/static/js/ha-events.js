@@ -66,7 +66,7 @@
   var style = document.createElement('style');
   style.textContent =
     '.hae-toasts{position:fixed;top:64px;right:14px;z-index:2050;display:flex;flex-direction:column;gap:10px;max-width:360px}' +
-    '.hae-toast{background:#1f242b;border:1px solid #333b45;border-left:5px solid #14b8c4;border-radius:10px;' +
+    '.hae-toast{background:#1f242b;border:1px solid #333b45;border-left:5px solid #14b8c4;border-radius:6px;' +
     'padding:10px 36px 10px 12px;color:#e6e9ed;box-shadow:0 .4rem 1rem rgba(0,0,0,.4);position:relative;' +
     'opacity:0;transform:translateX(16px);transition:opacity .25s,transform .25s}' +
     '.hae-toast.show{opacity:1;transform:none}' +

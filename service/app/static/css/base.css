@@ -117,7 +117,7 @@ body { padding-top: 60px; }
   background: var(--bs-secondary-bg, rgba(255, 255, 255, 0.06));
   border: 1px solid var(--bs-border-color, rgba(255, 255, 255, 0.15));
   padding: 0.4rem 0.6rem;
-  border-radius: 0.4rem;
+  border-radius: 4px;
   font-size: 0.9rem;
   line-height: 1.45;
 }
@@ -143,7 +143,7 @@ body { padding-top: 60px; }
   background: var(--bs-body-bg, #1a1d21);
   color: var(--bs-body-color, #fff);
   border: 2px solid var(--pr-pink-soft, #ff4d97);
-  border-radius: 0.4rem;
+  border-radius: 4px;
 }
 #pageContent:focus { outline: none; }
 .subpill-btn.active {
@@ -283,7 +283,7 @@ body { padding-top: 60px; }
   justify-content: center;
   width: 3rem;
   height: 3rem;
-  border-radius: 0.6rem;
+  border-radius: 4px;
   color: var(--bs-body-color, #dee2e6);
   font-size: 1.35rem;
   text-decoration: none;
@@ -314,7 +314,7 @@ body { padding-top: 60px; }
   gap: 0.5rem;
   max-width: 100%;
   padding: 0.25rem 0.65rem;
-  border-radius: 1rem;
+  border-radius: 4px;
   background: var(--bs-tertiary-bg, rgba(33, 37, 41, 0.92));
   border: 1px solid var(--bs-border-color, rgba(255, 255, 255, 0.15));
   box-shadow: 0 0.4rem 1rem rgba(0, 0, 0, 0.35);
@@ -376,6 +376,7 @@ body { padding-top: 60px; }
    are tuned for a dark surface and wash out on white. Darker shades of the
    same hues keep them readable (all at least 4.5:1 on white). */
 [data-bs-theme="light"] .urgency-expired { color: #c92a2a; }
+[data-bs-theme="light"] .timer-chip-expired, [data-bs-theme="light"] .timer-chip-expired .timer-chip-clock { color: #c92a2a; }
 [data-bs-theme="light"] .urgency-today   { color: #b35400; }
 [data-bs-theme="light"] .urgency-3d      { color: #8a6100; }
 [data-bs-theme="light"] .urgency-ok      { color: #237032; }
@@ -457,8 +458,9 @@ body { padding-top: 60px; }
   border: 2px solid #F2006E; color: inherit; background: transparent; font-weight: 600;
 }
 .cr-tbtn:hover, .cr-tbtn:focus-visible { border-color: #F2006E; background: rgba(242, 0, 110, 0.15); color: inherit; }
-.cr-tbtn .cr-tbtn-sub { display: block; font-size: 0.85rem; font-weight: 500; opacity: 0.8; }
-.cr-tbtn.is-running { background: #F2006E; color: #fff; font-variant-numeric: tabular-nums; }
+.cr-tbtn .cr-tbtn-sub { display: block; font-size: 0.85rem; font-weight: 500; color: var(--bs-secondary-color); }
+.cr-tbtn.is-running .cr-tbtn-sub, .cr-tbtn.is-ringing .cr-tbtn-sub { color: #fff; }
+.cr-tbtn.is-running { background: #d80062; border-color: #d80062; color: #fff; font-variant-numeric: tabular-nums; }
 .cr-tbtn.is-ringing { background: #c62828; border-color: #c62828; color: #fff; }
 .cr-tbtn.is-done { border-color: #2ea043; }
 @media (min-width: 1000px) and (pointer: coarse) { .cr-tbtn { min-height: 80px; font-size: 1.2rem; } }

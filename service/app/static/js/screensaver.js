@@ -347,7 +347,7 @@
     face.className = 'ss-timer-face';
     face.style.cssText =
       'display:flex;align-items:center;gap:' + pv(1.4) + ';padding:' + pv(1.1) + ' ' + pv(2.4) + ';' +
-      'border-radius:999px;background:rgba(24,26,32,0.88);' +
+      'border-radius:6px;background:rgba(24,26,32,0.88);' +
       'border:1px solid rgba(255,255,255,0.18);color:#e8eaed;' +
       'white-space:nowrap;';
     var iconChar = timerFoodIcon(t.label);
@@ -457,7 +457,7 @@
         timerOverflow.className = 'ss-timer-more';
         timerOverflow.style.cssText =
           'position:absolute;left:50%;bottom:2.5vmin;transform:translateX(-50%);' +
-          'z-index:4;padding:0.8vmin 2vmin;border-radius:999px;' +
+          'z-index:4;padding:0.8vmin 2vmin;border-radius:6px;' +
           'background:rgba(24,26,32,0.85);border:1px solid rgba(255,255,255,0.15);' +
           'color:#9aa0a6;font-size:2.2vmin;';
         overlay.appendChild(timerOverflow);

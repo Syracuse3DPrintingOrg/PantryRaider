@@ -73,6 +73,12 @@ UNREADABLE_IMAGE = "That photo could not be read. Please try another one."
 _PIL_FORMATS = {"jpg": "JPEG", "png": "PNG", "webp": "WEBP", "gif": "GIF"}
 
 
+# The most pixels a recipe photo may have: room for a 64 megapixel phone
+# photo, and under half of what Pillow lets through by default. Checked
+# before the picture is decoded.
+MAX_IMAGE_PIXELS = 70_000_000
+
+
 def scrub_image(data: bytes, ext: str) -> bytes:
     """The photo re-encoded with no metadata (FoodAssistant-fa5).
 
@@ -86,6 +92,10 @@ def scrub_image(data: bytes, ext: str) -> bytes:
         raise ValueError("unsupported image type")
     try:
         with Image.open(io.BytesIO(data)) as im:
+            # The size is in the header, so this costs nothing. A small file
+            # can declare a picture that takes gigabytes once decoded.
+            if im.width * im.height > MAX_IMAGE_PIXELS:
+                raise ValueError("image dimensions too large")
             im.load()
             animated = fmt == "GIF" and getattr(im, "n_frames", 1) > 1
             icc = im.info.get("icc_profile")

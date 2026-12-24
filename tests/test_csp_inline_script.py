@@ -112,6 +112,60 @@ def test_the_scanner_catches_what_it_should():
         assert not _HANDLER_ATTR.search(miss), miss
 
 
+# Other ways to run text as code, all refused by script-src 'self' with no
+# 'unsafe-eval': a handler written without quotes, a javascript: address, and
+# the three string evaluators.
+_UNQUOTED_HANDLER = re.compile(r"""<[a-zA-Z][^<>]*\son[a-z]+\s*=\s*(?:\$\{|[A-Za-z_])""")
+_JS_URL = re.compile(r"""(?:href|src|action)\s*=\s*\\?["'`]?\s*javascript:""", re.I)
+_STRING_EVAL = re.compile(
+    r"""(?<![\w.$])(?:eval\s*\(|new\s+Function\s*\(|set(?:Timeout|Interval)\s*\(\s*["'`])""")
+
+
+@pytest.mark.parametrize("kind", ["templates", "scripts"])
+def test_no_other_way_to_run_text_as_code(kind):
+    paths = _templates() if kind == "templates" else _scripts()
+    bad = []
+    for path in paths:
+        text = path.read_text()
+        if kind == "templates":
+            text = _JINJA_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+        else:
+            text = _JS_BLOCK_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+            text = _JS_LINE_COMMENT.sub("", text)
+        for pattern in (_UNQUOTED_HANDLER, _JS_URL) + ((_STRING_EVAL,) if kind == "scripts" else ()):
+            for m in pattern.finditer(text):
+                bad.append(f"{path.relative_to(APP)}:{_line(text, m.start())}: {m.group(0)}")
+    assert not bad, "the CSP will refuse these:\n" + "\n".join(bad)
+
+
+def test_the_wider_scanner_catches_what_it_should():
+    for hit in ("<a onclick=${fn}>", "<img onerror=run>"):
+        assert _UNQUOTED_HANDLER.search(hit), hit
+    for hit in ('<a href="javascript:void(0)">', "href='javascript:x()'"):
+        assert _JS_URL.search(hit), hit
+    for hit in ("eval(text)", "new Function('return 1')", 'setTimeout("go()", 5)'):
+        assert _STRING_EVAL.search(hit), hit
+    for miss in ("setTimeout(() => go(), 5)", "retrieval(x)", "obj.eval(x)",
+                 '<a data-on-click="x()">', "<button type=button>"):
+        assert not (_UNQUOTED_HANDLER.search(miss) or _JS_URL.search(miss)
+                    or _STRING_EVAL.search(miss)), miss
+
+
+def test_csp_keeps_every_directive_it_ships_with():
+    """The rest of the policy, pinned: a loosened fetch, frame or base rule
+    should be a decision somebody reads in a diff, not a side effect."""
+    from app.main import _SECURITY_HEADERS
+
+    csp = dict(_SECURITY_HEADERS)["Content-Security-Policy"]
+    directives = {d.split()[0]: d.split()[1:] for d in csp.split(";") if d.strip()}
+    assert directives["default-src"] == ["'self'"]
+    for name in ("base-uri", "frame-ancestors", "object-src"):
+        if name in directives:
+            assert directives[name] in (["'self'"], ["'none'"]), (name, directives[name])
+    for name, sources in directives.items():
+        assert "*" not in sources and "'unsafe-eval'" not in sources, (name, sources)
+
+
 def test_csp_refuses_inline_script():
     from app.main import _SECURITY_HEADERS
 

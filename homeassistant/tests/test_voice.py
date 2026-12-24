@@ -347,6 +347,12 @@ async def test_options_flow(hass, install):
     await hass.async_block_till_done()
 
 
+def _tool_data(result):
+    """What a tool answered. Home Assistant 2026.10 wraps it in a ToolResult;
+    2026.9 hands back the dict itself."""
+    return getattr(result, "data", result)
+
+
 async def test_an_llm_agent_is_given_the_tools_and_they_know_the_device(hass, install):
     """Registering an intent is not enough for an AI model agent to see it:
     the integration's llm platform has to offer it."""
@@ -366,8 +372,8 @@ async def test_an_llm_agent_is_given_the_tools_and_they_know_the_device(hass, in
     assert {"pantry_raider__ShowRecipe", "pantry_raider__StartTimer",
             "pantry_raider__StopTimer"} <= names
     assert "pantry_raider__ShowRecipe" in api.api_prompt
-    out = await api.async_call_tool(llm.ToolInput(
-        tool_name="pantry_raider__ShowRecipe", tool_args={"query": "lasagna"}))
+    out = _tool_data(await api.async_call_tool(llm.ToolInput(
+        tool_name="pantry_raider__ShowRecipe", tool_args={"query": "lasagna"})))
     # A recipe tool hands the model the answer itself, not an intent response.
     assert "Lasagna" in out["speech"] and out["recipe"]["slug"] == "lasagna"
     # The tool call carried only the device; its voice entity's screen was
@@ -455,8 +461,8 @@ async def _llm_api(hass, entry):
 async def _tool(api, name, **args):
     from homeassistant.helpers import llm
 
-    return await api.async_call_tool(llm.ToolInput(tool_name=f"pantry_raider__{name}",
-                                                   tool_args=args))
+    return _tool_data(await api.async_call_tool(llm.ToolInput(
+        tool_name=f"pantry_raider__{name}", tool_args=args)))
 
 
 async def test_cook_by_voice_with_the_built_in_agent(hass, install):

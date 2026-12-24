@@ -223,6 +223,40 @@ def test_active_items_survives_home_assistant_failing(feature, monkeypatch):
     assert asyncio.run(status_icons.active_items())["items"] == []
 
 
+def test_active_items_never_waits_long_on_home_assistant(feature, monkeypatch):
+    """Every kitchen screen polls this. With Home Assistant not answering,
+    a poll gets an empty list after a short wait, later polls share the one
+    read still running, and an icon shown before is kept only while it is
+    recent (FoodAssistant-ts2r6.3)."""
+    import time
+    monkeypatch.setattr(status_icons, "WAIT_SECONDS", 0.1)
+    started = []
+
+    async def hung(ids):
+        started.append(1)
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(ha_client, "get_states", hung)
+
+    async def two_polls():
+        t0 = time.perf_counter()
+        a = await status_icons.active_items()
+        b = await status_icons.active_items()
+        return a, b, time.perf_counter() - t0
+
+    a, b, took = asyncio.run(two_polls())
+    assert a["items"] == [] and b["items"] == [] and took < 2
+    assert started == [1], "the second poll must join the read already running"
+
+    # An answer from a moment ago is kept while the next read hangs...
+    shown = {"enabled": True, "position": "top_right", "items": [{"id": "fridge1"}]}
+    status_icons._refresh.update(last=shown, at=time.monotonic())
+    assert asyncio.run(status_icons.active_items()) == shown
+    # ...but not once it is old: the door may have closed since.
+    status_icons._refresh.update(at=time.monotonic() - status_icons.STALE_SECONDS - 1)
+    assert asyncio.run(status_icons.active_items())["items"] == []
+
+
 def test_active_items_off(feature, monkeypatch):
     monkeypatch.setattr(settings, "status_icons_enabled", False, raising=False)
 

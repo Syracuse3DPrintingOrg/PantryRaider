@@ -30,6 +30,14 @@ from ..templating import templates
 
 router = APIRouter(prefix="/ui", tags=["ui"])
 
+
+def _image_media_type(ctype) -> str:
+    """The content type for a picture fetched on the page's behalf: the
+    upstream's own when it is an image type, JPEG otherwise, so a fetched
+    page is never served as a page from this address."""
+    from ..services.cameras import _feed_media_type
+    return _feed_media_type(ctype, "image/jpeg")
+
 # The honest refusal when a login arrives from outside on a device that has no
 # device 2FA to challenge with. The kitchen owner sets up device 2FA from the
 # home network, or uses the setup code once and turns 2FA on then. A Forager
@@ -219,9 +227,12 @@ def _totp_code_ok(code: str) -> bool:
 
 def _settings_locked_note() -> str:
     """The reason sign-in cannot work while settings.json is damaged with no
-    good copy (config.SETTINGS_DAMAGED), or '' on a healthy install."""
+    good copy (config.SETTINGS_DAMAGED) or cannot be opened
+    (config.SETTINGS_UNREADABLE), or '' on a healthy install."""
     from .. import config as _config
-    return _config.SETTINGS_LOCKED_MESSAGE if _config.SETTINGS_DAMAGED else ""
+    if _config.SETTINGS_DAMAGED:
+        return _config.SETTINGS_LOCKED_MESSAGE
+    return _config.SETTINGS_UNREADABLE_MESSAGE if _config.SETTINGS_UNREADABLE else ""
 
 
 def _signin_news() -> bool:
@@ -756,7 +767,7 @@ def logout(request: Request):
 @router.get("/pin", response_class=HTMLResponse)
 def pin_page(request: Request):
     # No PIN configured (or not a satellite): nothing to unlock.
-    if not settings.pin_lock_active() or request.session.get("pin_ok"):
+    if not settings.pin_lock_active() or settings.pin_unlocked(request.session):
         return ingress_redirect(request, "/ui/")
     return templates.TemplateResponse(request, "pin.html",
         {"request": request, "error": None})
@@ -777,13 +788,14 @@ def pin_verify(request: Request, pin: str = Form(None)):
                 f"Too many attempts. Wait about {max(1, wait // 60)} minute(s).")},
             status_code=429)
     if pin and verify_secret(pin.strip(), settings.kiosk_pin):
-        request.session["pin_ok"] = True
         pin_guard.reset(key)
         if not looks_hashed(settings.kiosk_pin):
             try:
                 settings.save({"kiosk_pin": pin.strip()})
             except Exception:
                 pass
+        # After the save above: the mark follows the PIN as it is stored.
+        settings.pin_mark_unlocked(request.session)
         return ingress_redirect(request, "/ui/")
     pin_guard.record(key)
     return templates.TemplateResponse(request, "pin.html",
@@ -1391,7 +1403,7 @@ async def camera_preview(entity: str = "", snapshot_url: str = ""):
     An HA ``entity`` is fetched server-side with the bearer token; a direct
     ``snapshot_url`` (an IP camera) is redirected to so the browser fetches it."""
     from fastapi.responses import Response
-    from ..services.cameras import ha_feed, BLOCKED_HOST_MESSAGE
+    from ..services.cameras import ha_feed, BLOCKED_HOST_MESSAGE, _feed_media_type
     from ..services import egress
     entity = (entity or "").strip()
     snapshot_url = (snapshot_url or "").strip()
@@ -1413,7 +1425,8 @@ async def camera_preview(entity: str = "", snapshot_url: str = ""):
                 return JSONResponse({"detail": f"Camera unreachable: {e}"}, status_code=502)
             if r.status_code != 200:
                 return JSONResponse({"detail": f"Camera returned HTTP {r.status_code}."}, status_code=502)
-            return Response(content=r.content, media_type=r.headers.get("content-type", "image/jpeg"))
+            return Response(content=r.content,
+                            media_type=_feed_media_type(r.headers.get("content-type"), "image/jpeg"))
     if snapshot_url.startswith(("http://", "https://")):
         # Never let a previewed URL point the server back at itself or an
         # internal-only address (SSRF, FoodAssistant-e9al): the server would
@@ -1433,7 +1446,9 @@ async def camera_preview(entity: str = "", snapshot_url: str = ""):
             return JSONResponse({"detail": f"Camera unreachable: {e}"}, status_code=502)
         if r.status_code != 200:
             return JSONResponse({"detail": f"Camera returned HTTP {r.status_code}."}, status_code=502)
-        return Response(content=r.content, media_type=r.headers.get("content-type", "image/jpeg"))
+        # Whatever the address answers is shown as a picture, never as a page.
+        return Response(content=r.content,
+                        media_type=_feed_media_type(r.headers.get("content-type"), "image/jpeg"))
     return JSONResponse({"detail": "Nothing to preview."}, status_code=404)
 
 
@@ -1796,7 +1811,7 @@ async def screensaver_photo_immich(id: str = ""):
     if r.status_code != 200:
         return JSONResponse({"detail": "Photo not found."}, status_code=404)
     return Response(content=r.content,
-                    media_type=r.headers.get("content-type", "image/jpeg"),
+                    media_type=_image_media_type(r.headers.get("content-type")),
                     headers={"Cache-Control": "private, max-age=3600"})
 
 
@@ -1897,7 +1912,7 @@ async def screensaver_photo(name: str = ""):
     if r.status_code != 200:
         return JSONResponse({"detail": "Photo not found."}, status_code=404)
     return Response(content=r.content,
-                    media_type=r.headers.get("content-type", "image/jpeg"),
+                    media_type=_image_media_type(r.headers.get("content-type")),
                     headers={"Cache-Control": "private, max-age=3600"})
 
 

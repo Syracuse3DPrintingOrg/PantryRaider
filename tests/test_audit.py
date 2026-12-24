@@ -151,9 +151,9 @@ def test_build_corrections_counted_under_and_over():
     ])
     assert out == [
         {"product_id": 1, "name": "Milk", "counted": 1.0, "expected": 2.0,
-         "set_to": 1.0},
+         "set_to": 1.0, "location_id": None, "new_amount": 1.0, "expected_amount": None},
         {"product_id": 2, "name": "Eggs", "counted": 3.0, "expected": 1.0,
-         "set_to": 3.0},
+         "set_to": 3.0, "location_id": None, "new_amount": 3.0, "expected_amount": None},
     ]
 
 
@@ -184,7 +184,7 @@ def test_build_corrections_a_true_counted_zero_would_zero():
         _exp(seen=True, scanned_count=0, amount=2),
     ])
     assert out == [{"product_id": 1, "name": "Milk", "counted": 0.0, "expected": 2.0,
-                    "set_to": 0.0}]
+                    "set_to": 0.0, "location_id": None, "new_amount": 0.0, "expected_amount": None}]
 
 
 def test_build_corrections_skips_unknown_amount_and_missing_product_id():
@@ -316,9 +316,9 @@ def test_unwritable_data_dir_degrades_to_in_memory(monkeypatch):
 # Endpoints -----------------------------------------------------------------
 
 _STOCK = [
-    {"product_id": 1, "name": "Milk", "amount": 2, "days_remaining": 5, "location_name": "Fridge", "storage_bucket": "fridge"},
-    {"product_id": 2, "name": "Eggs", "amount": 12, "days_remaining": 10, "location_name": "Fridge", "storage_bucket": "fridge"},
-    {"product_id": 3, "name": "Rice", "amount": 1, "days_remaining": 300, "location_name": "Pantry", "storage_bucket": "pantry"},
+    {"product_id": 1, "name": "Milk", "amount": 2, "product_amount": 2, "days_remaining": 5, "location_id": 10, "location_name": "Fridge", "storage_bucket": "fridge"},
+    {"product_id": 2, "name": "Eggs", "amount": 12, "product_amount": 12, "days_remaining": 10, "location_id": 10, "location_name": "Fridge", "storage_bucket": "fridge"},
+    {"product_id": 3, "name": "Rice", "amount": 1, "product_amount": 1, "days_remaining": 300, "location_id": 11, "location_name": "Pantry", "storage_bucket": "pantry"},
 ]
 
 
@@ -464,19 +464,62 @@ def test_start_all_areas_counts_full_stock(client):
 # POST /audit/apply (FoodAssistant-d5s0) --------------------------------------
 
 
-def _fake_inventory(monkeypatch, fail_ids=()):
-    """Fake GrocyClient.set_stock_amount: records calls, fails for fail_ids."""
+def _fake_inventory(monkeypatch, fail_ids=(), changed_ids=(), scopes=None):
+    """Fake GrocyClient.correct_stock_amount: records calls, fails for
+    fail_ids, and refuses changed_ids the way a row that moved is refused.
+    ``scopes`` collects (product_id, location_id, expected_amount)."""
     from app.services.grocy import GrocyClient, GrocyError
     calls: list[tuple] = []
 
-    async def _set(self, product_id, amount, best_before_date=None):
+    async def _set(self, product_id, new_amount, location_id=None,
+                   best_before_date=None, expected_amount=None):
         if product_id in fail_ids:
             raise GrocyError("Grocy said no")
-        calls.append((product_id, amount))
+        if product_id in changed_ids:
+            raise GrocyError("This row changed", kind="changed")
+        calls.append((product_id, new_amount))
+        if scopes is not None:
+            scopes.append((product_id, location_id, expected_amount))
         return {"ok": True}
 
-    monkeypatch.setattr(GrocyClient, "set_stock_amount", _set)
+    async def _never(self, *a, **k):
+        raise AssertionError("an audit never sets a product-wide total")
+
+    monkeypatch.setattr(GrocyClient, "correct_stock_amount", _set)
+    monkeypatch.setattr(GrocyClient, "set_stock_amount", _never)
     return calls
+
+
+def test_apply_writes_the_audited_place_and_what_it_held(client, monkeypatch):
+    """A row read from one place is corrected in that place, against the
+    amount the audit read there, so stock elsewhere is never rewritten."""
+    scopes: list = []
+    _fake_inventory(monkeypatch, scopes=scopes)
+    client.post("/audit/start", json={"location": "Fridge"})
+    client.post("/audit/scan", json={"name": "Milk"})
+    client.post("/audit/apply")
+    assert scopes == [(1, 10, 2.0)]
+
+
+def test_apply_refuses_a_row_that_changed_during_the_count(client, monkeypatch):
+    """Someone used a carton while the fridge was being counted: nothing is
+    written, the row shows what Grocy holds now, and the scan is kept."""
+    from app.services.grocy import GrocyClient
+    calls = _fake_inventory(monkeypatch, changed_ids={1})
+    client.post("/audit/start", json={"location": "Fridge"})
+    client.post("/audit/scan", json={"name": "Milk"})
+
+    async def _now(self):
+        return [dict(_STOCK[0], amount=5, product_amount=5), *_STOCK[1:]]
+    monkeypatch.setattr(GrocyClient, "get_full_stock", _now)
+
+    body = client.post("/audit/apply").json()
+    assert calls == [] and body["applied"] == []
+    assert body["summary"] == "0 corrected, 1 failed"
+    assert "it now holds 5, not 2" in body["failed"][0]["error"]
+    milk = [e for e in client.get("/audit/status").json()["expected"]
+            if e["name"] == "Milk"][0]
+    assert milk["amount"] == 5 and milk["scanned_count"] == 1
 
 
 def test_apply_corrects_only_counted_items(client, monkeypatch):
@@ -622,10 +665,21 @@ def test_all_areas_audit_merges_a_product_split_across_locations():
 
 
 def test_location_correction_keeps_stock_held_elsewhere():
-    """Counting 2 in the basement (expected 4 of a 7 total) sets Grocy's
-    product-wide amount to 5, leaving the kitchen's 3 alone."""
+    """Counting 2 in the basement (expected 4 of a 7 total) leaves the
+    kitchen's 3 alone: the basement is set to 2, a product total of 5."""
     [c] = audit.build_corrections([
         {"name": "Cool Blue", "amount": 4.0, "product_amount": 7.0,
-         "product_id": 7, "seen": True, "scanned_count": 2},
+         "product_id": 7, "location_ids": [3], "seen": True, "scanned_count": 2},
     ])
     assert c["counted"] == 2.0 and c["set_to"] == 5.0
+    assert (c["location_id"], c["new_amount"], c["expected_amount"]) == (3, 2.0, 4.0)
+
+
+def test_correction_spanning_places_is_product_wide_and_checked():
+    """A row merged from several places cannot be written to one of them:
+    it is corrected product-wide against the product's total at the start."""
+    [c] = audit.build_corrections([
+        {"name": "Cool Blue", "amount": 7.0, "product_amount": 7.0,
+         "product_id": 7, "location_ids": [3, 4], "seen": True, "scanned_count": 6},
+    ])
+    assert (c["location_id"], c["new_amount"], c["expected_amount"]) == (None, 6.0, 7.0)

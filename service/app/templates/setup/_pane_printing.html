@@ -316,13 +316,13 @@ docker compose --profile with-printing up -d</code></pre>
             {% endcall %}
           {% endcall %}
 
-          {% call panel('Design your label',
+          {% call panel('Label designer',
                         'Place the fields on your label and see the printed result as you go. Your saved design is used for every food label; the size above sets the stock it prints on.') %}
             <!-- The designer edits a layout of positioned fields. The schematic
                  on the left is the editable canvas (drag to move, drag a corner
                  to resize); the image on the right is the real rendered label
                  from the print engine, so what you place is what prints. -->
-            <script type="application/json" id="ld-saved-layout">{{ (s.label_layout_json or '') | replace('</', '<\\/') | safe }}</script>
+            <script type="application/json" id="ld-saved-layout">{{ (s.label_layout_json or '') | replace('<', '\\u003c') | safe }}</script>
             <div id="label-designer-gate-off" class="form-text mb-1" style="display:none">
               <i class="bi bi-info-circle me-1"></i>Turn printing on above to design your label.
             </div>

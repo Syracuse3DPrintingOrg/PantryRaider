@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Current Recipe: Pantry Raider{% endblock %}
+{% block title %}On the Line: Pantry Raider{% endblock %}
 
 {% block content %}
 <link rel="stylesheet" href="static/css/cook-mode.css?v={{ app_version }}">
@@ -10,7 +10,7 @@
   <h1 class="h4 mb-0 pr-page-title"><i class="bi bi-fire me-2"></i>On the Line</h1>
   <div class="d-flex gap-2">
     <a class="btn btn-outline-secondary" href="ui/cook" title="Back to suggestions">
-      <i class="bi bi-fire me-1"></i>What Can I Cook?
+      <i class="bi bi-fire me-1"></i>Cook
     </a>
     <button class="btn btn-outline-secondary" data-on-click="loadCurrentRecipe()" title="Refresh">
       <i class="bi bi-arrow-clockwise me-1"></i>Refresh
@@ -25,7 +25,7 @@
       <i class="bi bi-journal-check display-5 text-secondary d-block mb-3"></i>
       <h5 class="mb-2">No recipe is cooking yet</h5>
       <p class="text-secondary mb-3">
-        Pick something to make from the <a href="ui/cook">What Can I Cook?</a> page or your
+        Pick something to make from the <a href="ui/cook">Cook</a> page or your
         <a href="ui/recipes">Recipes</a>, then set it as the current recipe. Once a recipe is
         active it shows up here with scalable servings, the ingredient list, the steps, and
         kitchen timers pulled from those steps.

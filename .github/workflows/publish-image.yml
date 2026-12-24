@@ -68,10 +68,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - name: Set up Python 3.12
+      - name: Set up Python 3.15
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.15"
 
       - name: Install dependencies
         run: |
@@ -98,8 +98,12 @@ jobs:
     needs: [test, verify-signature]
     # Only the public repo publishes. Gating the WHOLE job, not just the push
     # step: a build-only run in the dev repo would burn the same QEMU minutes
-    # for an image nobody pulls.
-    if: github.repository == 'Syracuse3DPrintingOrg/PantryRaider'
+    # for an image nobody pulls. And only from main or a release tag: a
+    # manual run from any other branch would publish an image tag named
+    # after that branch.
+    if: >-
+      github.repository == 'Syracuse3DPrintingOrg/PantryRaider' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -122,7 +126,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
       - name: Log in to GHCR
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6  # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}

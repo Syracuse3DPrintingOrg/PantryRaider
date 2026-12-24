@@ -20,12 +20,12 @@ process-local in-memory behavior.
 from __future__ import annotations
 
 import json
-import asyncio
 import threading
 import time
 from pathlib import Path
 
 from .state_lock import state_write_lock
+from .wakeup import Wakeup
 from .state_writer import StateWriter
 
 # Keep only the most recent events, and drop anything older than the TTL, so a
@@ -50,6 +50,11 @@ _writer = StateWriter("ha-events")
 # display is there to be shown anything.
 _display_seen: float | None = None
 DISPLAY_ONLINE_SECONDS = 90.0
+
+
+# Set by every event added in this process; held polls wait on it.
+_changed = Wakeup()
+_IDLE_TICK = 0.5
 
 
 def _state_file() -> Path:
@@ -136,6 +141,7 @@ def _add(event: dict) -> int:
         _events.append(event)
         _prune_locked(now)
         _save_locked()
+        _changed.notify()
         return event["id"]
 
 
@@ -283,9 +289,13 @@ async def wait_for_events(after_id: int = 0, timeout: float = 25.0,
     # as soon as the browser has given up on it, instead of holding a task for
     # a page that has already moved on.
     deadline = time.monotonic() + max(0.0, float(timeout))
-    step = max(0.02, float(interval))
+    # An event added here wakes the wait at once (_changed). The tick is only
+    # the fallback: it notices a browser that has gone, and a state file
+    # replaced by a restore.
+    step = max(_IDLE_TICK, float(interval))
     next_check = 0.0
     while True:
+        seen = _changed.count()
         result = poll(after_id, display=True) if display else poll(after_id)
         now = time.monotonic()
         if result["events"] or now >= deadline:
@@ -297,7 +307,7 @@ async def wait_for_events(after_id: int = 0, timeout: float = 25.0,
                     return result
             except Exception:
                 is_gone = None
-        await asyncio.sleep(step)
+        await _changed.wait(min(step, max(0.0, deadline - now)), seen)
 
 
 def active_count() -> int:

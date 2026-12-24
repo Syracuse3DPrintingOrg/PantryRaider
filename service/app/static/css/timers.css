@@ -29,7 +29,7 @@
   background: var(--bs-tertiary-bg, rgba(255, 255, 255, 0.03));
   color: var(--bs-body-color);
   font-weight: 600;
-  border-radius: 0.6rem;
+  border-radius: 4px;
   padding: 0.6rem 0.5rem;
   transition: border-color 0.15s, background 0.15s, transform 0.05s;
   cursor: pointer;
@@ -64,7 +64,7 @@
   border: 1px solid var(--bs-border-color);
   background: var(--bs-tertiary-bg, rgba(255, 255, 255, 0.03));
   color: var(--bs-body-color);
-  border-radius: 0.6rem;
+  border-radius: 4px;
   padding: 0.55rem 0.4rem;
   transition: border-color 0.15s, background 0.15s, transform 0.05s;
   cursor: pointer;
@@ -115,10 +115,13 @@
 /* Ambient row: muted so the internal reading is the one that draws the eye. */
 .probe-card .probe-row-ambient { opacity: 0.9; }
 .probe-card .probe-row-ambient .probe-row-label { color: var(--bs-secondary-color, #adb5bd); font-weight: 500; }
-.probe-card.probe-stale { opacity: 0.55; }
+/* Greyed with a colour, not opacity: faded text on a dark theme is unreadable. */
+.probe-card.probe-stale { border-style: dashed; }
+.probe-card.probe-stale, .probe-card.probe-stale .probe-temp { color: var(--bs-secondary-color, #adb5bd); }
 .probe-card .probe-battery-low { color: var(--bs-danger); }
 /* Hygrometer cards (FoodAssistant-q97i) share the probe typography: the
    temperature reads big, humidity beside it a size down and muted. */
 .hygro-card .probe-temp { font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; font-size: 2.4rem; }
 .hygro-card .hygro-humidity { font-size: 1.4rem; font-weight: 600; color: var(--bs-secondary-color, #adb5bd); }
-.hygro-card.probe-stale { opacity: 0.55; }
+.hygro-card.probe-stale { border-style: dashed; }
+.hygro-card.probe-stale, .hygro-card.probe-stale .probe-temp { color: var(--bs-secondary-color, #adb5bd); }

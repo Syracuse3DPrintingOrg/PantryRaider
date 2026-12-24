@@ -206,10 +206,10 @@ def test_defaults_are_current_models():
     assert "claude-fable-5-1" not in ids  # never an offered default
 
 
-def test_retiring_models_say_so():
-    for m in AI_MODELS["openai"]:
-        if m["id"].startswith("gpt-4"):
-            assert "Retiring" in m["note"]
+def test_retiring_openai_models_are_not_offered():
+    ids = {m["id"] for m in AI_MODELS["openai"]}
+    assert not any(i.startswith("gpt-4") for i in ids)
+    assert "gpt-6-luna" in ids
 
 
 # -- Provider request shapes ---------------------------------------------------

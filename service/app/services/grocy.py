@@ -2,16 +2,20 @@ import asyncio
 import functools
 import html as _html
 import json
+import logging
+import math
 import re
 
 import httpx
 from urllib.parse import quote
 from datetime import date, timedelta
 from ..config import settings
-from ..models.food import FoodItem
+from ..models.food import FoodItem, StorageType
 from ..storage_categories import classify_location, custom_categories, location_for
 from . import proxy_policy, upstream
 from ..plain_digits import plain_int
+
+logger = logging.getLogger(__name__)
 
 
 def sniff_test_new_date(old_iso: str | None, delta_days: int,
@@ -904,6 +908,41 @@ def _log_rows(booked, kind: str) -> list[dict]:
             and abs(_amount(r)) > _DUST]
 
 
+# The stock log's type for a count that was simply wrong: Grocy keeps it apart
+# from "consume", so the run-out forecast and the waste figures, which read only
+# consume rows, never count a corrected amount as eaten or thrown out.
+INVENTORY_CORRECTION = "inventory-correction"
+
+
+def _consume_type_fields(transaction_type: str) -> dict:
+    """The body fields that book a consume as ``transaction_type``. Pure.
+
+    Grocy's consume route checks that ``transaction_type`` is present but
+    reads the value from ``transactiontype`` (StockApiController, Grocy 4.x),
+    so both are sent. A plain consume sends neither, as it always has.
+    """
+    if transaction_type == "consume":
+        return {}
+    return {"transaction_type": transaction_type, "transactiontype": transaction_type}
+
+
+def stock_in_scope(entries: list[dict], location_id=None,
+                   best_before_date: str | None = None) -> list[dict]:
+    """The stock entries an Inventory row stands for, in Grocy's order. Pure.
+
+    A row of one best-by date (``best_before_date`` an ISO date or "none",
+    with ``location_id``) is that date's stock in that place; a row for one
+    place is everything there; a row with neither is the whole product.
+    Dust is not stock.
+    """
+    if best_before_date is not None:
+        return [e for e in entries or []
+                if in_best_by_group(e, location_id, best_before_date)]
+    return [e for e in entries or []
+            if _amount(e) > _DUST
+            and (not location_id or _location_id(e) == int(location_id))]
+
+
 def _booked_in_group(row: dict, location_id, best_before_date: str) -> bool:
     """True when a stock_log row booked a per-date row's own stock. Pure.
 
@@ -960,6 +999,15 @@ def _nothing_booked(e: Exception) -> bool:
     return "No transaction was found" in str(e)
 
 
+def _is_done(value) -> bool:
+    """Whether a shopping row's ``done`` field means checked. Grocy answers 0
+    or 1, and some versions answer them as text."""
+    try:
+        return int(value or 0) != 0
+    except (TypeError, ValueError):
+        return bool(value)
+
+
 def _int_or_none(value) -> int | None:
     try:
         return int(value) if value not in (None, "") else None
@@ -997,6 +1045,93 @@ def qu_conversion_factor(conversions: list[dict], product_id: int,
             if (src, dst) == (to_qu, from_qu):
                 return 1.0 / factor
     return None
+
+
+def package_size_of(conversions: list[dict], product_id: int, stock_qu: int | None,
+                    units: dict[str, str]) -> tuple[float, str] | None:
+    """What one stock unit of ``product_id`` holds, from its conversions. Pure.
+
+    The product's own conversion from its stock unit to a weight or a volume
+    (1 Bottle = 64 Fluid ounces) is its package size, as (64.0, "Fluid
+    ounce"). ``units`` maps a unit id (as text) to its name. None when the
+    stock unit is itself a weight or a volume, or no such conversion exists.
+    """
+    if stock_qu is None:
+        return None
+    stock_name = units.get(str(stock_qu)) or ""
+    if (_UNIT_SIZES.get(unit_names(stock_name)[0], ("count",))[0] != "count"
+            and stock_name):
+        return None
+    for c in conversions or []:
+        if (_int_or_none(c.get("product_id")) != product_id
+                or _int_or_none(c.get("from_qu_id")) != stock_qu):
+            continue
+        name = units.get(str(_int_or_none(c.get("to_qu_id")))) or ""
+        kind = _UNIT_SIZES.get(unit_names(name)[0], ("count",))[0] if name else "count"
+        try:
+            factor = float(c.get("factor") or 0)
+        except (TypeError, ValueError):
+            continue
+        if kind != "count" and factor > 0:
+            return factor, unit_names(name)[0]
+    return None
+
+
+def _same_size(held: tuple[float, str], amount: float, unit: str) -> bool:
+    """True when ``amount`` ``unit`` is the size ``held`` (64 Ounces), in
+    any unit of the same measure, to within 1%. Ounces and fluid ounces of
+    the same number are one size: a carton first kept as "64 oz" is the one
+    now read as "64 fl oz". Pure."""
+    if ({unit_names(unit)[0], unit_names(held[1])[0]} == {"Ounce", "Fluid ounce"}
+            and math.isclose(amount, held[0], rel_tol=0.01)):
+        return True
+    factor = builtin_factor(unit, held[1])
+    return factor is not None and math.isclose(amount * factor, held[0], rel_tol=0.01)
+
+
+# How far apart two sizes must be before the second gets a product of its
+# own. Closer than this (a 15 oz can beside a 16 oz one) they share a product.
+_OWN_PRODUCT_MARGIN = 1.2
+
+# Food a store weighs and packs itself, so every pack is a slightly different
+# weight: chicken at 1.37 lb this week and 1.52 lb the next.
+_WEIGHED_CATEGORIES = {"Meat", "Poultry", "Seafood", "Dairy"}
+
+# The steps a printed label size comes in, per unit. A weight off these steps
+# (1.52 lb, 0.612 kg) was read off a scale, not printed on a carton.
+_LABEL_STEPS = {"Pound": 0.25, "Ounce": 0.1, "Kilogram": 0.05, "Gram": 10.0}
+
+
+def _weighed_pack(amount: float, unit: str, category: str) -> bool:
+    """True when ``amount`` ``unit`` reads as a pack weighed at the store
+    (1.52 lb of chicken), not a size a label prints (16 oz, 1.5 lb). Pure."""
+    step = _LABEL_STEPS.get(unit_names(unit)[0])
+    if category not in _WEIGHED_CATEGORIES or step is None:
+        return False
+    steps = amount / step
+    return abs(steps - round(steps)) > 0.01
+
+
+def wants_own_product(held: tuple[float, str], amount: float, unit: str,
+                      category: str = "") -> bool:
+    """True when a package of ``amount`` ``unit`` is different enough from the
+    size ``held`` to be kept as a product of its own. Pure.
+
+    A 32 oz milk beside a 64 oz one is. A size within a fifth of the held one
+    is not, and neither is a store-weighed pack of meat, poultry, seafood or
+    dairy, which would otherwise make a new product on every shop. Those go
+    in as one more of the product Grocy has, with a note saying so."""
+    if _same_size(held, amount, unit) or _weighed_pack(amount, unit, category):
+        return False
+    if {unit_names(unit)[0], unit_names(held[1])[0]} == {"Ounce", "Fluid ounce"}:
+        factor = 1.0
+    else:
+        factor = builtin_factor(unit, held[1])
+    if factor is None or held[0] <= 0 or amount <= 0:
+        # A weight beside a volume: nothing to compare, so they stay apart.
+        return True
+    ratio = amount * factor / held[0]
+    return max(ratio, 1 / ratio) > _OWN_PRODUCT_MARGIN
 
 
 def unit_matches(unit: dict, name: str) -> bool:
@@ -1161,6 +1296,35 @@ def builtin_factor(from_unit: str, to_unit: str) -> float | None:
     return src[1] / dst[1]
 
 
+# Short forms for showing a size. A unit not listed here shows its plural.
+_SHORT = {
+    "Milligram": "mg", "Gram": "g", "Kilogram": "kg", "Ounce": "oz",
+    "Pound": "lb", "Milliliter": "ml", "Liter": "L", "Fluid ounce": "fl oz",
+    "Teaspoon": "tsp", "Tablespoon": "tbsp", "Pint": "pt", "Quart": "qt",
+    "Gallon": "gal",
+}
+
+
+def _item_size(item: FoodItem) -> tuple[float, str] | None:
+    """What one package of ``item`` holds, or None when that is unknown."""
+    if item.package_size and item.package_unit:
+        return item.package_size, item.package_unit
+    return None
+
+
+def size_label(amount, unit: str | None) -> str:
+    """A size as shown: "64 fl oz", "1.5 L", "500 g". Empty when unknown."""
+    try:
+        amount = float(amount)
+    except (TypeError, ValueError):
+        return ""
+    if not unit or not math.isfinite(amount) or amount <= 0:
+        return ""
+    name, plural, _ = unit_names(unit)
+    short = _SHORT.get(name) or (name if amount == 1 else plural)
+    return f"{round(amount, 3):g} {short}"
+
+
 def unit_label(unit: dict, amount: float) -> str:
     """``unit``'s name for ``amount`` of it: plural unless exactly one. Pure."""
     name = unit.get("name") or ""
@@ -1315,6 +1479,50 @@ class GrocyClient:
     async def get_products(self) -> list[dict]:
         return await self._cached_list("/objects/products")
 
+    async def home_location(self, product: dict | None, storage: str) -> dict | None:
+        """The Grocy location ``product`` lives in, when it keeps food as cold
+        as ``storage`` needs, else None.
+
+        A product lives where it was first stocked until the user moves it
+        (move_product makes the new place its default). Stock of it bought
+        later goes there too, so olive oil moved to the counter stays on the
+        counter. Only a place of the same temperature counts: a chicken once
+        moved to the fridge to thaw never sends the next frozen one there.
+        """
+        if not product or not product.get("location_id"):
+            return None
+        rows = await self._cached_list("/objects/locations")
+        row = next((r for r in rows
+                    if str(r.get("id")) == str(product["location_id"])), None)
+        if row is None or str(row.get("active", 1)) == "0":
+            return None
+        if location_coldness(row) != _STORAGE_COLDNESS.get(storage):
+            return None
+        return row
+
+    async def remember_places(self, items: list[FoodItem]) -> None:
+        """Set each item a product already in Grocy to where that product
+        lives (see home_location), so the review screen shows the place it
+        will go and the shelf life is worked out for it. A place of the
+        user's own has no storage area of its own: it rides on the item as
+        home_location, which the Storage menu shows and import_item uses
+        unless another area was picked.
+        """
+        products = {p["name"].lower(): p for p in await self.get_products()}
+        for item in items:
+            home = await self.home_location(products.get(item.name.lower()),
+                                            item.storage_type.value)
+            if home is None:
+                continue
+            bucket = classify_location(home["name"])
+            if bucket not in _BUCKET_COLDNESS:
+                item.home_location_id = int(home["id"])
+                item.home_location = home["name"]
+                continue
+            bucket = "dry" if bucket == "pantry" else bucket
+            if bucket in StorageType._value2member_map_:
+                item.storage_type = StorageType(bucket)
+
     async def get_stock(self) -> list[dict]:
         return await self._get("/stock")
 
@@ -1445,7 +1653,8 @@ class GrocyClient:
 
     async def consume_stock(self, product_id: int, amount: float = 1.0,
                             spoiled: bool = False,
-                            location_id: int | None = None) -> dict:
+                            location_id: int | None = None,
+                            transaction_type: str = "consume") -> dict:
         # ``spoiled`` is the difference between "we ate it" and "we threw it
         # out"; Grocy keeps it in the stock log, which is what the waste
         # insights read. Defaults to eaten so no existing caller changes.
@@ -1453,6 +1662,7 @@ class GrocyClient:
         body = {"amount": amount, "spoiled": bool(spoiled)}
         if location_id:
             body["location_id"] = int(location_id)
+        body.update(_consume_type_fields(transaction_type))
         return await self._post(f"/stock/products/{product_id}/consume", body)
 
     async def open_stock(self, product_id: int, amount: float = 1.0) -> dict:
@@ -1478,7 +1688,8 @@ class GrocyClient:
     async def consume_stock_group(self, product_id: int, amount: float,
                                   location_id: int, best_before_date: str,
                                   spoiled: bool = False,
-                                  expected_amount: float | None = None) -> dict:
+                                  expected_amount: float | None = None,
+                                  transaction_type: str = "consume") -> dict:
         """Consume ``amount`` from one per-date row: only the stock with
         ``best_before_date`` ("none" for stock with no date) at ``location_id``.
 
@@ -1523,6 +1734,7 @@ class GrocyClient:
                     "spoiled": bool(spoiled),
                     "location_id": int(location_id),
                     "stock_entry_id": head["stock_id"],
+                    **_consume_type_fields(transaction_type),
                 })
             except GrocyError as e:
                 if reread or not _nothing_booked(e):
@@ -1540,7 +1752,7 @@ class GrocyClient:
                                           expected_amount)
                     want = best_by_take(entries, location_id, best_before_date, amount)
                 continue
-            rows = _log_rows(booked, "consume")
+            rows = _log_rows(booked, transaction_type)
             own = [r for r in rows if _booked_in_group(r, location_id, best_before_date)]
             consumed -= sum(_amount(r) for r in own)
             if not own or len(own) < len(rows):
@@ -1675,6 +1887,68 @@ class GrocyClient:
             body["best_before_date"] = best_before_date
         return await self._post(f"/stock/products/{product_id}/inventory", body)
 
+    async def correct_stock_amount(self, product_id: int, new_amount: float,
+                                   location_id: int | None = None,
+                                   best_before_date: str | None = None,
+                                   expected_amount: float | None = None) -> dict:
+        """Set how much one Inventory row holds, booked as an inventory
+        correction rather than a use.
+
+        The row is the whole product, one place (``location_id``), or one
+        best-by date in one place (``best_before_date``, an ISO date or
+        "none"), as stock_in_scope reads it. More stock is added to the row's
+        own place with the row's own best-by date; less is taken from the
+        row's own stock, the per-date way for a per-date row. Grocy's own
+        inventory call cannot do either for one row: it adds to the product's
+        default place and takes from wherever Grocy would use next.
+
+        ``expected_amount`` is what the page showed; when the row holds
+        something else now, nothing is written (GrocyError "changed"). The
+        answer says the row's amount ``before`` and ``after``.
+        """
+        products = await self.get_products()
+        product = next((p for p in products
+                        if _int_or_none(p.get("id")) == int(product_id)), None)
+        if is_tare_weighed(product):
+            raise GrocyError("This product is weighed with its container, so set its "
+                             "amount in Grocy by weighing it.", kind="group")
+        entries = await self._get(f"/stock/products/{product_id}/entries") or []
+        scope = stock_in_scope(entries, location_id, best_before_date)
+        before = sum(_amount(e) for e in scope)
+        if expected_amount is not None and abs(before - float(expected_amount)) > max(
+                _EXPECTED_TOLERANCE, _EXPECTED_TOLERANCE * abs(float(expected_amount))):
+            raise GrocyError(
+                f"This row changed since the page loaded: it now holds {before:g}, "
+                f"not {float(expected_amount):g}. Nothing was changed.", kind="changed")
+        delta = float(new_amount) - before
+        answer = {"product_id": product_id, "before": before, "after": float(new_amount)}
+        if abs(delta) <= _DUST:
+            return answer
+        if delta > 0:
+            body: dict = {"amount": delta, "transaction_type": INVENTORY_CORRECTION}
+            # The row's own date. Grocy gives an add without one the
+            # product's default best-by date, as it does a purchase, since it
+            # cannot add undated stock.
+            dated = scope[0].get("best_before_date") if scope else _token_date(
+                best_before_date or "none")
+            if dated:
+                body["best_before_date"] = dated
+            place = location_id or (_location_id(scope[0]) if scope else None)
+            if place:
+                body["location_id"] = int(place)
+            await self._post(f"/stock/products/{product_id}/add", body)
+            return answer
+        if best_before_date is not None:
+            taken = await self.consume_stock_group(
+                product_id, -delta, int(location_id), best_before_date,
+                transaction_type=INVENTORY_CORRECTION)
+            answer["after"] = before - taken["consumed"]
+            answer["complete"] = taken["complete"]
+            return answer
+        await self.consume_stock(product_id, -delta, location_id=location_id,
+                                 transaction_type=INVENTORY_CORRECTION)
+        return answer
+
     async def get_unit_conversions(self) -> list[dict]:
         """Grocy's per-product quantity-unit conversions, for the recipe
         matcher. Cached on the instance like the other lookup tables."""
@@ -1707,8 +1981,10 @@ class GrocyClient:
         item without a separate lookup. Raises GrocyError (via _post) when the
         barcode is unknown or there is no stock to consume.
         """
+        # A scanned code is arbitrary text: quoted, it can only ever be the
+        # one path segment it is meant to be.
         return await self._post(
-            f"/stock/products/by-barcode/{barcode}/consume",
+            f"/stock/products/by-barcode/{quote(str(barcode), safe='')}/consume",
             {"amount": amount, "spoiled": bool(spoiled)},
         )
 
@@ -1819,12 +2095,16 @@ class GrocyClient:
             self._cached_list("/objects/product_groups"),
             self._get("/objects/stock"),
             self._cached_list("/objects/quantity_units"),
+            self.get_unit_conversions(),
             return_exceptions=True,
         )
         for r in results[:4]:
             if isinstance(r, BaseException):
                 raise r
-        raw, location_rows, group_rows, stock_rows, unit_rows = results
+        raw, location_rows, group_rows, stock_rows, unit_rows, conversions = results
+        # Package sizes are a nicety too: without them a row shows its count.
+        if isinstance(conversions, BaseException):
+            conversions = []
         # Grocy 4.7's /stock rows name the stock unit only by qu_id_stock, so
         # the name comes from the units table. Units are a nicety: a failed
         # read leaves the unit blank rather than failing the whole dashboard.
@@ -1897,6 +2177,14 @@ class GrocyClient:
                 # (the recipe matcher) that ask "is there enough of it".
                 "product_amount": total,
             }
+            # What one stock unit holds (a 64 fl oz Bottle), from the
+            # product's own unit conversion. Only a product with one carries
+            # the keys.
+            size = package_size_of(conversions, pid,
+                                   _int_or_none(product.get("qu_id_stock")), units)
+            if size:
+                row["package_size"], row["package_unit"] = size
+                row["package_label"] = size_label(*size)
             splits = by_location.get(pid)
             places = by_date.get(pid)
             # Only a place the rows themselves name is split by date: a
@@ -2577,8 +2865,8 @@ class GrocyClient:
         if not barcode:
             return False
         existing = await self._get(
-            f"/objects/product_barcodes?query%5B%5D=barcode%3D{barcode}"
-        )
+            "/objects/product_barcodes?query%5B%5D=barcode%3D"
+            + quote(barcode, safe=""))
         if existing:
             return False
         await self._post("/objects/product_barcodes",
@@ -2674,7 +2962,9 @@ class GrocyClient:
         return (await self._in_stock_unit(product, quantity, unit))[0]
 
     async def _in_stock_unit(self, product: dict, quantity: float, unit: str,
-                             typed: str | None = None) -> tuple[float, str | None]:
+                             typed: str | None = None,
+                             size: tuple[float, str] | None = None,
+                             ) -> tuple[float, str | None]:
         """``quantity`` of ``unit`` in ``product``'s stock unit, and a note.
 
         Grocy's own conversion wins; with none, two units of a fixed size that
@@ -2689,8 +2979,12 @@ class GrocyClient:
         Pieces. Anything else with no conversion (a Bag, or "pcs" into a
         product kept in Pounds) is kept as it was, in the stock unit, and the
         note says so. ``typed`` is the amount as typed when a fixed count was
-        turned into Pieces."""
+        turned into Pieces. ``size`` is what one package holds: packages of a
+        known size going into a product kept by weight or volume count for
+        what they hold, so one 5 lb bag into Kilograms is 2.268, not 1."""
         if _unit_key(unit) in _NO_UNIT and not typed:
+            if size:
+                return await self._packages_in_stock_unit(product, quantity, size)
             # Nothing typed: the amount is in the product's own unit, as it
             # always was. Read as Piece it could be scaled by a Piece
             # conversion the kitchen set up for something else.
@@ -2728,6 +3022,38 @@ class GrocyClient:
             f"{name} is kept in {stock_names} in Grocy, which has no conversion "
             f"from {source}, so it was added as {quantity:g} {label}.")
 
+    async def _packages_in_stock_unit(
+            self, product: dict, quantity: float,
+            size: tuple[float, str]) -> tuple[float, str | None]:
+        """``quantity`` packages of ``size`` in ``product``'s stock unit, and a
+        note. A product counted in packages (or Pieces) takes them as they
+        are; one kept by weight or volume takes what they hold, or a note
+        when the size measures the other thing."""
+        stock_qu = _int_or_none(product.get("qu_id_stock"))
+        if not stock_qu:
+            return quantity, None
+        units = await self._cached_list("/objects/quantity_units")
+        stock = next((u for u in units if _int_or_none(u.get("id")) == stock_qu), {})
+        stock_size = unit_size(stock.get("name") or "")
+        if not stock_size or stock_size[0] == "count":
+            return quantity, None
+        amount, size_unit = size
+        size_qu = _int_or_none((find_unit(units, size_unit) or {}).get("id"))
+        factor = None
+        if size_qu:
+            factor = 1.0 if size_qu == stock_qu else qu_conversion_factor(
+                await self._product_conversions(_int_or_none(product.get("id"))),
+                _int_or_none(product.get("id")), size_qu, stock_qu)
+        factor = factor or builtin_factor(size_unit, stock["name"])
+        if factor:
+            return quantity * amount * factor, None
+        name = product.get("name") or "This product"
+        label = unit_label(stock, quantity) or "stock units"
+        return quantity, (
+            f"{name} is kept in {stock.get('name_plural') or stock['name']} in "
+            f"Grocy, which has no conversion from {size_label(amount, size_unit)}, "
+            f"so it was added as {quantity:g} {label}.")
+
     async def _count_out(self, product: dict | None,
                          item: FoodItem) -> tuple[FoodItem, str | None]:
         """``item`` with a fixed count ("1 dozen") as Pieces, and what was typed.
@@ -2757,6 +3083,92 @@ class GrocyClient:
         typed = f"{item.quantity:g} {item.unit.strip()}"
         return item.model_copy(update={"quantity": counted[0], "unit": counted[1]}), typed
 
+    async def ensure_package_size(self, product_id: int, item: FoodItem) -> str | None:
+        """Record what one stock unit of the product holds, from ``item``.
+
+        Grocy keeps a package size as the product's own unit conversion from
+        its stock unit (1 Bottle = 64 Fluid ounces), which the Inventory page
+        shows and recipe matching reads. Nothing is written when ``item`` has
+        no size, when the product is stocked in a weight or a volume already,
+        or when it has a size of its own. A different size from the one Grocy
+        holds is left alone, and the returned note says so; otherwise None.
+        Grocy 4 adds the reverse conversion itself; on an older Grocy it is
+        added here, so the recipe matcher finds it either way.
+        """
+        if not item.package_size or not item.package_unit:
+            return None
+        product, stock_qu, held = await self._held_size(product_id)
+        if stock_qu is None:
+            return None
+        if held is not None:
+            if _same_size(held, item.package_size, item.package_unit):
+                return None
+            name = product.get("name") or item.name
+            return (f"Grocy keeps {name} as {size_label(*held)} each, so this "
+                    f"{size_label(item.package_size, item.package_unit)} one was "
+                    f"added as one more of those.")
+        size_qu = await self.ensure_quantity_unit(item.package_unit)
+        if size_qu == stock_qu:
+            return None
+        await self._post("/objects/quantity_unit_conversions", {
+            "from_qu_id": stock_qu, "to_qu_id": size_qu,
+            "factor": item.package_size, "product_id": product_id,
+        })
+        rows = await self._get(
+            "/objects/quantity_unit_conversions"
+            f"?query%5B%5D=product_id%3D{product_id}")
+        if not any(_int_or_none(r.get("from_qu_id")) == size_qu
+                   and _int_or_none(r.get("to_qu_id")) == stock_qu for r in rows or []):
+            await self._post("/objects/quantity_unit_conversions", {
+                "from_qu_id": size_qu, "to_qu_id": stock_qu,
+                "factor": 1.0 / item.package_size, "product_id": product_id,
+            })
+        self._cache.pop("unit_conversions", None)
+        return None
+
+    async def _held_size(self, product_id: int):
+        """(product, stock unit id, package size Grocy holds for it).
+
+        The stock unit id is None when the product is stocked in a weight or
+        a volume itself, so it has no package size to hold; the size is None
+        when it holds none yet."""
+        product = next((p for p in await self.get_products()
+                        if _int_or_none(p.get("id")) == product_id), None)
+        if product is None or "qu_id_stock" not in product:
+            product = await self._get(f"/objects/products/{product_id}")
+        stock_qu = _int_or_none(product.get("qu_id_stock"))
+        units = await self._cached_list("/objects/quantity_units")
+        names = {str(u.get("id")): u.get("name") or "" for u in units}
+        stock_name = names.get(str(stock_qu), "")
+        if stock_qu is None or (
+                stock_name and _UNIT_SIZES.get(unit_names(stock_name)[0],
+                                               ("count",))[0] != "count"):
+            return product, None, None
+        rows = await self._get(
+            "/objects/quantity_unit_conversions"
+            f"?query%5B%5D=product_id%3D{product_id}")
+        return product, stock_qu, package_size_of(rows, product_id, stock_qu, names)
+
+    async def known_barcode(self, barcode: str) -> dict | None:
+        """The product Grocy keeps under ``barcode``, as the user left it:
+        {"name", "size"}, the size being (amount, unit) or None. None when
+        Grocy has no product with that barcode."""
+        found = await self.find_barcode(barcode)
+        if not found:
+            return None
+        _, _, held = await self._held_size(int(found["product_id"]))
+        return {"name": found["name"], "size": held}
+
+    async def _note_package_size(self, product_id: int, item: FoodItem) -> str | None:
+        """ensure_package_size, best effort: the stock is already in, so a
+        failure to record the size costs the size, never the add."""
+        try:
+            return await self.ensure_package_size(product_id, item)
+        except Exception:  # noqa: BLE001
+            logger.warning("Could not record the package size of product %s",
+                           product_id, exc_info=True)
+            return None
+
     async def add_to_product(self, product_id: int, item: FoodItem,
                              location_id: int | None = None) -> dict:
         """Stock ``item`` onto an existing product, converting its unit.
@@ -2770,20 +3182,52 @@ class GrocyClient:
         product = await self._get(f"/objects/products/{product_id}")
         item, typed = await self._count_out(product, item)
         amount, note = await self._in_stock_unit(product, item.quantity,
-                                                 item.unit, typed)
+                                                 item.unit, typed, _item_size(item))
         if location_id is None:
             location_id = await self.ensure_location(
                 _STORAGE_LABEL[item.storage_type.value])
         await self.add_stock(product_id, item.model_copy(update={"quantity": amount}),
                              location_id)
+        size_note = await self._note_package_size(product_id, item)
         result = {"product_id": product_id, "name": item.name, "amount": amount}
-        if note:
-            result["unit_note"] = note
+        if note or size_note:
+            result["unit_note"] = " ".join(n for n in (note, size_note) if n)
         return result
 
     async def import_item(self, item: FoodItem) -> dict:
+        # A size written into the name ("Whole milk 64 oz") is the package
+        # size, and the product is the milk. Imported here: package_size reads
+        # this module's unit tables.
+        from .package_size import apply_package_size
+        item = apply_package_size(item)
         existing = next((p for p in await self.get_products()
                          if p["name"].lower() == item.name.lower()), None)
+        size_note = None
+        if existing is not None and item.package_size and item.package_unit:
+            # Grocy holds one size per product, so another size of it goes in
+            # as a product of its own, named with its size: a 32 oz milk
+            # beside the 64 oz one, each counted in its own packages. A size
+            # close to the held one, or a store-weighed pack, stays on the
+            # product Grocy has (wants_own_product).
+            _, stock_qu, held = await self._held_size(int(existing["id"]))
+            if held and wants_own_product(held, item.package_size, item.package_unit,
+                                          item.category.value):
+                base = item.name
+                sized = f"{base} {size_label(item.package_size, item.package_unit)}"
+                item = item.model_copy(update={"name": sized})
+                # One made before liquids were read in fluid ounces is named
+                # "Whole milk 32 oz", and is still this size's product.
+                names = {sized.lower()}
+                if item.package_unit == "Fluid ounce":
+                    names.add(f"{base} {size_label(item.package_size, 'Ounce')}".lower())
+                existing = next((p for p in await self.get_products()
+                                 if p["name"].lower() in names), None)
+                if existing is not None:
+                    item = item.model_copy(update={"name": existing["name"]})
+                if existing is None:
+                    # Said once, when that size first gets its own product.
+                    size_note = (f"Grocy keeps {base} as {size_label(*held)} "
+                                 f"each, so this one went in as {sized}.")
         # "1 dozen" is 12 Pieces before anything else sees it, so a new
         # product is made in Pieces and never in a Dozen unit.
         item, typed = await self._count_out(existing, item)
@@ -2794,10 +3238,22 @@ class GrocyClient:
             # anything is made in Grocy, since a unit that cannot go in
             # refuses the whole add.
             amount, note = await self._in_stock_unit(existing, item.quantity,
-                                                     item.unit, typed)
+                                                     item.unit, typed, _item_size(item))
             item = item.model_copy(update={"quantity": amount})
-        storage_name = _STORAGE_LABEL[item.storage_type.value]
-        location_id = await self.ensure_location(storage_name)
+        # A product kept in a place of the user's own (a Lazy Susan, a spice
+        # drawer) goes back there when the item still names that place and it
+        # is as cold as the item needs. Picking a storage area on review
+        # clears the place from the item, so the pick is what happens. A
+        # built-in place was already set on review (remember_places).
+        home = None
+        if item.home_location_id is not None:
+            home = await self.home_location(existing, item.storage_type.value)
+        if (home is not None and int(home["id"]) == item.home_location_id
+                and classify_location(home["name"]) not in _BUCKET_COLDNESS):
+            location_id = int(home["id"])
+        else:
+            location_id = await self.ensure_location(
+                _STORAGE_LABEL[item.storage_type.value])
         group_id = await self.ensure_product_group(item.category.value)
         product_id = await self.ensure_product(item, location_id, group_id)
         await self.add_stock(product_id, item, location_id)
@@ -2809,9 +3265,11 @@ class GrocyClient:
                 await self.ensure_product_barcode(product_id, item.barcode)
             except Exception:  # noqa: BLE001
                 pass
+        stored_note = await self._note_package_size(product_id, item)
         result = {"product_id": product_id, "name": item.name}
-        if note:
-            result["unit_note"] = note
+        notes = [n for n in (note, size_note, stored_note) if n]
+        if notes:
+            result["unit_note"] = " ".join(notes)
         return result
 
     async def get_shopping_lists(self) -> list[dict]:
@@ -2864,7 +3322,8 @@ class GrocyClient:
 
     async def clear_done_shopping_items(self, list_id: int) -> int:
         items = await self.get_shopping_items(list_id)
-        done_ids = [int(i["id"]) for i in items if i.get("done")]
+        # Older Grocy versions answer numbers as text, and "0" is not done.
+        done_ids = [int(i["id"]) for i in items if _is_done(i.get("done"))]
         for iid in done_ids:
             await self.delete_shopping_item(iid)
         return len(done_ids)
@@ -3110,6 +3569,30 @@ _STORAGE_LABEL = {
 # ships with a single "Fridge"; filing fridge stock there, not in a new
 # "Refrigerator" beside it, leaves one fridge. An install that already has a
 # "Refrigerator" keeps using it.
+# How cold each place keeps food: 1 at room temperature (counter, pantry, or
+# a cupboard of the user's own), 2 in a fridge, 3 in a freezer.
+_STORAGE_COLDNESS = {"room_temp": 1, "dry": 1, "refrigerated": 2, "frozen": 3}
+_BUCKET_COLDNESS = {"room_temp": 1, "pantry": 1, "refrigerated": 2, "frozen": 3}
+
+
+def location_coldness(location: dict) -> int:
+    """How cold the Grocy ``location`` keeps food, as _STORAGE_COLDNESS
+    counts it. Pure. A place of the user's own is a room-temperature cupboard
+    unless Grocy marks it a freezer or its name says fridge or freezer."""
+    if str(location.get("is_freezer") or 0) not in ("0", ""):
+        return 3
+    name = location.get("name") or ""
+    bucket = classify_location(name)
+    if bucket in _BUCKET_COLDNESS:
+        return _BUCKET_COLDNESS[bucket]
+    low = name.lower()
+    if "freez" in low or "frozen" in low:
+        return 3
+    if any(word in low for word in ("fridge", "refriger", "cooler", "chill")):
+        return 2
+    return 1
+
+
 _LOCATION_ALIASES = {
     "refrigerator": ("Fridge",),
 }

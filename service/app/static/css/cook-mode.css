@@ -17,15 +17,15 @@
 }
 .cm [hidden] { display: none !important; }
 .cm-btn {
-  display: inline-block; height: 60px; padding: 0 22px; margin: 0; border: 0; border-radius: 14px;
+  display: inline-block; height: 60px; padding: 0 22px; margin: 0; border: 0; border-radius: 4px;
   background: #2f3640; color: #fff; font-size: 22px; font-weight: 600; font-family: inherit;
   box-sizing: border-box; cursor: pointer;
 }
 .cm-btn:active { background: #46505e; }
 .cm-btn[disabled] { opacity: .35; }
-.cm-primary { background: #F2006E; }
+.cm-primary { background: #d80062; }
 .cm-primary:active { background: #c4005a; }
-.cm-label { font-size: 18px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #F2006E; margin: 0 0 8px 0; }
+.cm-label { font-size: 18px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: #ff4d97; margin: 0 0 8px 0; }
 
 .cm-top {
   display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center;
@@ -47,7 +47,7 @@
   -webkit-flex: 0 0 auto; flex: 0 0 auto; white-space: normal; max-height: 106px; overflow-y: auto;
   padding: 8px 12px 2px 12px; background: #191c21; border-bottom: 1px solid #2c313a;
 }
-.cm-runrow .cm-run { display: inline-block; margin: 0 8px 6px 0; padding: 6px 12px; border-radius: 999px; background: #262b33; white-space: nowrap; }
+.cm-runrow .cm-run { display: inline-block; margin: 0 8px 6px 0; padding: 6px 12px; border-radius: 4px; background: #262b33; white-space: nowrap; }
 .cm-runrow .cm-run-name { font-size: 18px; font-weight: 600; margin-right: 8px; }
 .cm-runrow .cm-run-left { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .cm-run.ringing { background: #c62828; }
@@ -62,7 +62,7 @@
   border-left: 1px solid #2c313a; overflow-y: auto;
   display: -webkit-flex; display: flex; -webkit-flex-direction: column; flex-direction: column;
 }
-.cm-kicker { font-size: 24px; font-weight: 700; color: #F2006E; margin-bottom: 12px; }
+.cm-kicker { font-size: 24px; font-weight: 700; color: #ff4d97; margin-bottom: 12px; }
 .cm-dots { display: none; margin-bottom: 14px; }
 .cm-dots span { display: inline-block; width: 12px; height: 12px; border-radius: 6px; margin: 0 6px 6px 0; background: #3a404a; }
 .cm-dots span.past { background: #7a3456; }
@@ -77,8 +77,8 @@
 .cm-btn.cm-tbtn:active { background: #4a1530; }
 .cm-tbtn-main { display: block; font-weight: 700; font-variant-numeric: tabular-nums; }
 .cm-tbtn-sub { display: block; margin-top: 4px; font-size: 20px; color: #f7b3d2; }
-.cm-btn.cm-tbtn-running { background: #F2006E; }
-.cm-btn.cm-tbtn-running .cm-tbtn-sub { color: #ffe3ef; }
+.cm-btn.cm-tbtn-running { background: #d80062; }
+.cm-btn.cm-tbtn-running .cm-tbtn-sub { color: #fff; }
 .cm-btn.cm-tbtn-ringing { background: #c62828; border-color: #fff; }
 .cm-btn.cm-tbtn-ringing .cm-tbtn-sub { color: #fff; }
 .cm-btn.cm-tbtn-done { border-color: #2ea043; }
@@ -87,7 +87,7 @@
 .cm-running { margin-bottom: 18px; }
 .cm-running .cm-run {
   display: -webkit-flex; display: flex; -webkit-align-items: baseline; align-items: baseline;
-  padding: 10px 14px; margin-bottom: 10px; border-radius: 12px; background: #1f232a; border-left: 6px solid #F2006E;
+  padding: 10px 14px; margin-bottom: 10px; border-radius: 6px; background: #1f232a; border-left: 6px solid #F2006E;
 }
 .cm-running .cm-run.ringing { background: #b71c1c; border-left-color: #fff; }
 .cm-running .cm-run-name { -webkit-flex: 1 1 0; flex: 1 1 0; min-width: 0; font-size: 22px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -102,7 +102,7 @@
   background: #1c1f25; border-top: 1px solid #2c313a;
 }
 .cm-back { width: 220px; height: 110px; font-size: 30px; margin-right: 14px; }
-.cm-next { -webkit-flex: 1 1 0; flex: 1 1 0; height: 110px; font-size: 34px; background: #F2006E; }
+.cm-next { -webkit-flex: 1 1 0; flex: 1 1 0; height: 110px; font-size: 34px; background: #d80062; }
 .cm-next:active { background: #c4005a; }
 .cm-ing-bar { display: none; }
 
@@ -119,7 +119,7 @@
 }
 .cm-sheet-box {
   width: 760px; max-width: 94%; max-height: 86%; overflow-y: auto; background: #1f232a;
-  border-radius: 18px; padding: 20px 24px; box-sizing: border-box;
+  border-radius: 6px; padding: 20px 24px; box-sizing: border-box;
 }
 .cm-sheet-head { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; margin-bottom: 12px; }
 .cm-sheet-title { -webkit-flex: 1 1 0; flex: 1 1 0; font-size: 30px; font-weight: 700; }
@@ -154,7 +154,7 @@
   .cm-done-acts .cm-btn { display: block; width: 100%; min-width: 0; height: 76px; margin: 0 0 12px 0; font-size: 24px; }
   /* The ingredients come up from the bottom, as a sheet. */
   .cm-sheet { -webkit-align-items: flex-end; align-items: flex-end; }
-  .cm-sheet-box { width: 100%; max-width: 100%; max-height: 80%; border-radius: 18px 18px 0 0; }
+  .cm-sheet-box { width: 100%; max-width: 100%; max-height: 80%; border-radius: 6px 6px 0 0; }
   .cm-ing { font-size: 22px; }
 }
 
@@ -164,7 +164,7 @@
    has to scroll the next step out of sight. */
 @media (min-width: 900px) {
   .cm-runrow, .cm-where { display: none !important; }
-  .cm-btn { height: 46px; padding: 0 18px; font-size: 18px; border-radius: 12px; }
+  .cm-btn { height: 46px; padding: 0 18px; font-size: 18px; border-radius: 4px; }
   .cm-label { font-size: 14px; margin-bottom: 6px; }
   .cm-top { -webkit-flex-basis: 50px; flex-basis: 50px; height: 50px; padding: 0 10px 0 16px; }
   .cm-title { font-size: 19px; }

@@ -210,6 +210,51 @@ def test_brand_wordmark_and_pink_badges_pass_contrast():
     assert ".badge.bg-primary { background-color: var(--pr-pink-deep) !important; }" in css
 
 
+# The tablet and cook mode pages use literal colours (old web views have no
+# custom properties), so they are measured here rather than by theme.
+_TABLET_SHEETS = ("static/css/screen.css", "static/css/cook-mode.css")
+_TABLET_PAGE, _TABLET_PANEL = "#14161a", "#2a2230"
+_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+_TEXT_COLOR = re.compile(r"(?<![-\w])color:\s*(#[0-9a-fA-F]{6})\b")
+_FILL = re.compile(r"background(?:-color)?:\s*(#[0-9a-fA-F]{6})\b")
+
+
+def test_tablet_pages_never_put_white_text_on_the_raw_brand_pink():
+    """White on #F2006E is 4.2:1, under AA for anything but large text. A
+    filled button or tab uses the deeper #d80062 (5.1:1); the raw pink stays
+    for borders, dots and other marks that carry no text."""
+    assert _ratio("#ffffff", "#F2006E") < 4.5 <= _ratio("#ffffff", "#d80062")
+    marks = (".cm-dots span.on", ".sc-steps li.on:before")
+    for sheet in _TABLET_SHEETS:
+        for selector, body in _RULE.findall(_read(sheet)):
+            fill = _FILL.search(body)
+            if fill and fill.group(1).lower() == "#f2006e":
+                assert selector.strip() in marks, f"{sheet}: {selector.strip()}"
+
+
+def test_tablet_page_text_colours_pass_on_the_dark_page():
+    """Every light text colour in the tablet sheets reads at 4.5:1 or better
+    on the page and on the lightest dark panel it can sit on."""
+    for sheet in _TABLET_SHEETS:
+        for selector, body in _RULE.findall(_read(sheet)):
+            text = _TEXT_COLOR.search(body)
+            if not text or _luminance(text.group(1)) < 0.18:
+                continue  # dark text on a light or coloured fill
+            # An icon is a graphic, which AA asks 3:1 of; text needs 4.5:1.
+            need = 3.0 if ".si-ic" in selector else 4.5
+            for surface in (_TABLET_PAGE, _TABLET_PANEL):
+                assert _ratio(text.group(1), surface) >= need, (
+                    f"{sheet}: {selector.strip()} {text.group(1)} on {surface}")
+
+
+def test_running_recipe_timer_button_uses_the_deeper_pink():
+    css = _read("static/css/base.css")
+    assert ".cr-tbtn.is-running { background: #d80062;" in css
+    assert "opacity: 0.8" not in _block(css, ".cr-tbtn .cr-tbtn-sub")
+    assert ('[data-bs-theme="light"] .timer-chip-expired' in css
+            and _ratio("#c92a2a", "#f8f9fa") >= 4.5)
+
+
 def _block(css: str, selector: str) -> str:
     m = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
     assert m, selector

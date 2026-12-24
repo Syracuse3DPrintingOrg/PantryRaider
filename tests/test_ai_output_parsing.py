@@ -35,6 +35,7 @@ except ImportError:
     _genai_types = types.ModuleType("google.genai.types")
     _genai.Client = lambda *args, **kwargs: types.SimpleNamespace()
     _genai_types.GenerateContentConfig = lambda **kwargs: types.SimpleNamespace(**kwargs)
+    _genai_types.HttpOptions = lambda **kwargs: types.SimpleNamespace(**kwargs)
     _genai.types = _genai_types
     _google.genai = _genai
     sys.modules["google.genai"] = _genai

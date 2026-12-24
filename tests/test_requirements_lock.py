@@ -22,7 +22,7 @@ LOCK = REPO / "service" / "requirements.lock"
 DOCKERFILE = REPO / "service" / "Dockerfile"
 # The image's Python (service/Dockerfile) and the oldest Python a Pi Remote
 # host pip-installs requirements.txt into (Ubuntu 22.04).
-IMAGE_PYTHON = "3.12"
+IMAGE_PYTHON = "3.15"
 OLDEST_HOST_PYTHON = "3.10"
 
 # "name[extra]==1.2.3  # trailing comment" -> ("name", "1.2.3")

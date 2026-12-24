@@ -5,7 +5,11 @@ unit-testable without a radio, bluez, or bleak installed. The daemon imports
 these; the app's test suite imports them too via the same sys.path trick the
 Stream Deck tests use.
 
-Protocols, with the sources the byte layouts were taken from:
+Protocols, with the sources the byte layouts were taken from. Only the layouts
+were taken: the code here was written for this project, and nothing is copied
+from those repositories. Their licenses are recorded in THIRD_PARTY_NOTICES.md
+(Bluetooth thermometer and sensor formats); keep it that way, and add a row
+there when a new source is used:
 
 * Inkbird iBBQ family (IBT-2X / IBT-4XS / IBT-6XS and other "iBBQ" devices):
   community reverse engineering of the iBBQ GATT protocol

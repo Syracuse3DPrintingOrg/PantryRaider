@@ -1,0 +1,18 @@
+/* Corner radius for the whole interface, in one place.
+
+   Controls (buttons, inputs, badges, chips) are 4px, cards and panels 6px,
+   and nothing is rounder than 8px. Loaded after the theme, so every theme
+   gets the same corners. Things that are round by nature keep their own
+   shape: status dots, the on/off switch, a progress bar's ends, and the
+   preview of a physical key. */
+:root, [data-bs-theme] {
+  --bs-border-radius: 4px;
+  --bs-border-radius-sm: 3px;
+  --bs-border-radius-lg: 6px;
+  --bs-border-radius-xl: 6px;
+  --bs-border-radius-xxl: 8px;
+  --bs-border-radius-pill: 4px;
+}
+.card { --bs-card-border-radius: 6px; --bs-card-inner-border-radius: 5px; }
+.btn-lg, .btn-group-lg > .btn { --bs-btn-border-radius: 4px; }
+.form-control-lg, .form-select-lg { border-radius: 4px; }

@@ -308,6 +308,19 @@ def _no_leftover_storage_notices():
 
 
 @pytest.fixture(autouse=True)
+def _no_relay_worker_thread():
+    """The gadgets relay's worker thread never exits once it is started, so
+    one test that posts a reading in relay mode would leave it running under
+    every test after it. No test starts it for real: sends are checked by
+    calling the relay's functions directly."""
+    from app.services import gadgets_relay
+    real = gadgets_relay._ensure_worker
+    gadgets_relay._ensure_worker = lambda: None
+    yield
+    gadgets_relay._ensure_worker = real
+
+
+@pytest.fixture(autouse=True)
 def _access_isolation(request):
     """Each test starts as an upgraded install with legacy loopback trust and
     a grace running from now, no keys minted, nothing on disk, and the

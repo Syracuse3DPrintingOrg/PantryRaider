@@ -133,13 +133,22 @@ function openSettingsPane(paneId) {
 }
 
 // Settings search: filters the side menu to panes whose title, section
-// headers, or field labels contain the query, and outlines the matching
-// section cards so the hit is findable inside a long pane. The group headings
-// are hidden while a search is active (their pills are filtered individually).
-// Clearing the box restores the full grouped menu.
+// headers, setting names, hints or field labels contain every word typed, and
+// outlines the matching rows, panels and cards so the hit is findable inside
+// a long pane. The first matching row is scrolled into view. The group
+// headings are hidden while a search is active (their pills are filtered
+// individually). Clearing the box restores the full grouped menu.
+// What a pane is searched by. The set-* classes are the captions the srow
+// and panel macros draw, which is where most settings get their name.
+var _SEARCH_TEXT = '.pane-intro, .section-title, .block-head, label, ' +
+  '.set-row-name, .set-row-hint, .set-panel-title, .set-panel-desc';
+// What gets outlined, most specific first.
+var _SEARCH_HITS = ['.set-row', '.set-panel', '.section-card'];
 let _settingsSearchIndex = null;  // [{pill, panes, text}]
+let _settingsSearchBuilt = 0;
 function _buildSettingsSearchIndex() {
   _settingsSearchIndex = [];
+  _settingsSearchBuilt = Date.now();
   document.querySelectorAll('.side-menu [data-bs-toggle="pill"]').forEach(function (pill) {
     const target = pill.getAttribute('data-bs-target') || '';
     const pane = target ? document.querySelector(target) : null;
@@ -153,7 +162,7 @@ function _buildSettingsSearchIndex() {
     }
     const parts = [pill.textContent];
     panes.forEach(function (p) {
-      p.querySelectorAll('.pane-intro, .section-title, .block-head, label').forEach(function (el) {
+      p.querySelectorAll(_SEARCH_TEXT).forEach(function (el) {
         parts.push(el.textContent);
       });
     });
@@ -161,19 +170,45 @@ function _buildSettingsSearchIndex() {
   });
 }
 function _clearSearchHits() {
-  document.querySelectorAll('.section-card.search-hit').forEach(function (el) {
+  document.querySelectorAll('.search-hit').forEach(function (el) {
     el.classList.remove('search-hit');
   });
 }
+function _hasEveryWord(text, words) {
+  text = (text || '').toLowerCase();
+  for (var i = 0; i < words.length; i++) {
+    if (text.indexOf(words[i]) === -1) return false;
+  }
+  return true;
+}
+// Outline what matches inside one pane: the rows that name the setting when
+// there are any, otherwise the panels, otherwise the older section cards.
+// Returns the first outlined element.
+function _markSearchHits(pane, words) {
+  for (var i = 0; i < _SEARCH_HITS.length; i++) {
+    var first = null;
+    pane.querySelectorAll(_SEARCH_HITS[i]).forEach(function (el) {
+      if (!_hasEveryWord(el.textContent, words)) return;
+      el.classList.add('search-hit');
+      if (!first) first = el;
+    });
+    if (first) return first;
+  }
+  return null;
+}
 function settingsSearch(q) {
   q = (q || '').trim().toLowerCase();
-  if (_settingsSearchIndex === null) _buildSettingsSearchIndex();
+  // Rows a pane's script drew since the last search are picked up too.
+  if (_settingsSearchIndex === null || Date.now() - _settingsSearchBuilt > 2000) {
+    _buildSettingsSearchIndex();
+  }
   _clearSearchHits();
   if (!q) {
     // Back to the full grouped menu; the active pane stays where it is.
     _showAllMenuItems();
     return;
   }
+  var words = q.split(/\s+/);
   // Hide the group headings while filtering; each pill is shown or hidden on
   // its own match below, so a heading over an empty group would just be noise.
   // The static shortcut entries (Stream Deck) have no pane of their own to
@@ -181,24 +216,32 @@ function settingsSearch(q) {
   document.querySelectorAll('.side-menu .menu-heading, .side-menu .menu-static-link')
     .forEach(function (el) { el.classList.add('d-none'); });
   var firstHit = null;
-  var activeIsHit = false;
+  var activeEntry = null;
   _settingsSearchIndex.forEach(function (entry) {
-    var hit = entry.text.indexOf(q) !== -1;
+    var hit = _hasEveryWord(entry.text, words);
     entry.pill.classList.toggle('d-none', !hit);
     if (!hit) return;
-    if (!firstHit) firstHit = entry;
-    if (entry.pill.classList.contains('active')) activeIsHit = true;
+    entry.firstMark = null;
     entry.panes.forEach(function (p) {
-      p.querySelectorAll('.section-card').forEach(function (card) {
-        if (card.textContent.toLowerCase().indexOf(q) !== -1) card.classList.add('search-hit');
-      });
+      var mark = _markSearchHits(p, words);
+      if (mark && !entry.firstMark) entry.firstMark = mark;
     });
+    if (!firstHit) firstHit = entry;
+    if (entry.pill.classList.contains('active')) activeEntry = entry;
   });
-  // Show a matching pane so its outlined cards are visible; keep the current
+  // Show a matching pane so its outlined rows are visible; keep the current
   // pane when it already matches, to avoid jumping around mid-typing.
-  if (firstHit && !activeIsHit) {
+  if (firstHit && !activeEntry) {
     try { bootstrap.Tab.getOrCreateInstance(firstHit.pill).show(); }
     catch (e) { firstHit.pill.click(); }
+  }
+  var shown = activeEntry || firstHit;
+  if (shown && shown.firstMark && shown.firstMark.scrollIntoView) {
+    // After the pane has been shown, so there is something to scroll to.
+    var mark = shown.firstMark;
+    setTimeout(function () {
+      try { mark.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+    }, 60);
   }
 }
 

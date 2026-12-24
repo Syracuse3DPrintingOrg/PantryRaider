@@ -189,6 +189,24 @@ def test_admin_can_preview_lan_camera(client, monkeypatch):
     assert r.content == b"\xff\xd8jpeg"
 
 
+def test_preview_never_serves_a_fetched_page_as_a_page(client, monkeypatch):
+    # An address that answers with HTML (or SVG) is still shown as a picture.
+    class _HtmlClient(_FakeClient):
+        async def get(self, url, headers=None, **k):
+            return _FakeResp(content=b"<html><script src=/x.js></script></html>",
+                             ctype="text/html; charset=utf-8")
+
+    monkeypatch.setattr("httpx.AsyncClient", _HtmlClient)
+    monkeypatch.setattr(cameras.socket, "getaddrinfo", _fake_getaddrinfo({
+        "192.168.1.50": ["192.168.1.50"],
+    }))
+    _login(client, "admin-pw")
+    r = client.get("/ui/camera/preview",
+                   params={"snapshot_url": "http://192.168.1.50/page"})
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/jpeg"
+
+
 def test_snapshot_blocks_manual_camera_pointed_at_loopback(client, monkeypatch):
     # The real guarded client runs here on purpose. The refusal comes from the
     # transport, which validates the address it is about to connect to, so a

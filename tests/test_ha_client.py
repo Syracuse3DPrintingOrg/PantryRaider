@@ -264,6 +264,31 @@ def test_get_states_caches_and_caps(direct):
     assert direct.calls[0][1] == f"{BASE}/api/states/sensor.s0"
 
 
+def test_get_states_reads_every_entity_at_once_and_remembers_a_failure(direct, monkeypatch):
+    """With Home Assistant switched off, each read waits out its timeout.
+    Reading them in turn made a status poll wait once per entity; they are
+    read together, and a failed read is not tried again inside the cache
+    window (FoodAssistant-ts2r6.3)."""
+    import asyncio
+    running = {"now": 0, "most": 0}
+    calls = []
+
+    async def slow_and_down(client, entity_id, m):
+        calls.append(entity_id)
+        running["now"] += 1
+        running["most"] = max(running["most"], running["now"])
+        await asyncio.sleep(0.05)
+        running["now"] -= 1
+        raise OSError("no route to host")
+
+    monkeypatch.setattr(ha_client, "_fetch_state", slow_and_down)
+    ids = ["binary_sensor.door", "sensor.plug", "climate.grill"]
+    assert _run(ha_client.get_states(ids)) == {}
+    assert running["most"] == 3
+    assert _run(ha_client.get_states(ids)) == {}
+    assert len(calls) == 3
+
+
 # -- admin and expiry checks ---------------------------------------------------
 
 @pytest.mark.parametrize("status,expected", [(200, True), (401, False), (403, False), (500, None)])

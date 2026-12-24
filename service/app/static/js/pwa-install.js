@@ -48,7 +48,7 @@
       "align-items:center", "gap:.6rem", "padding:.6rem .8rem",
       "background:var(--bs-secondary-bg,#2b3035)", "color:var(--bs-body-color,#fff)",
       "border:1px solid var(--bs-border-color,#444)",
-      "border-radius:.7rem", "box-shadow:0 6px 24px rgba(0,0,0,.45)",
+      "border-radius:6px", "box-shadow:0 6px 24px rgba(0,0,0,.45)",
       "font-size:.95rem"
     ].join(";");
 
