@@ -9,6 +9,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ("scripts/install-git-hooks.sh", "scripts/bump-version.sh",
            "scripts/git-hooks/pre-commit-version",
@@ -98,6 +100,8 @@ def test_pre_push_hook_refuses_a_commit_with_attribution(tmp_path):
     assert "existing-pre-push" not in out.stdout
 
 
+@pytest.mark.skipif(not (ROOT / ".beads" / "hooks").is_dir(),
+                    reason="the public copy has no tracked hooks to point at")
 def test_fresh_clone_is_pointed_at_the_tracked_beads_hooks(tmp_path):
     # A new clone has no core.hooksPath, so without this it would run no
     # hooks at all, the attribution check included.

@@ -10,7 +10,7 @@ All notable changes to Pantry Raider are recorded here. The format is based on
 
 ## [Unreleased]
 
-## [0.21.214] - 2026-12-24
+## [0.21.215] - 2026-12-24
 
 ### Added
 - **Cook mode: one large step at a time.** Press **Start cooking** on a recipe, on a tablet or in the full interface, and the recipe shows one step at a time in type you can read across the kitchen, with that step's timers, your running timers, what comes next, and an Ingredients button that starts with the ones this step uses. Back, Next or a swipe moves between steps, and after the last one **Mark as cooked** uses up what you cooked with, the same as Cooked on the recipe page. On a wide tablet the timers and what comes next sit beside the step; on a narrow one they fit above and below it.
