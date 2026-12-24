@@ -5,7 +5,7 @@
 # older Starlette lets a few hundred kilobytes of junk form keys posted to
 # /signup hold the worker for tens of seconds.
 fastapi==0.168.3
-starlette==1.11.1
+starlette==1.11.2
 uvicorn[standard]==0.58.0
 
 # Database ORM (required); psycopg2 is the production Postgres driver.
@@ -48,7 +48,7 @@ qrcode==8.3.1
 # py_webauthn package builds the registration/authentication options and
 # verifies attestations and assertions, so the app never hand-rolls CBOR/COSE.
 # It pulls in cryptography and cbor2; both are pure wheels on the target arch.
-webauthn==3.0.1
+webauthn==3.1.0
 
 # Fernet (symmetric authenticated encryption) for the two-factor authenticator
 # seed at rest (app/totp_crypto.py). Already present transitively via webauthn;
@@ -61,7 +61,7 @@ cryptography==51.0.1
 # required: it carries the FlateDecode and LZWDecode fixes for the crafted
 # PDFs that could exhaust memory in 5.x, and this parses stranger-supplied
 # files. The API used here (PdfReader, .pages, .extract_text) is unchanged.
-pypdf==7.4.0
+pypdf==7.4.2
 
 # Re-encoding uploaded recipe photos (app/recipe_images.py) so camera
 # metadata, GPS position included, never reaches a public page. The same pin
