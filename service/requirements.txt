@@ -18,7 +18,7 @@
 # pin has to live here to reach them.
 fastapi==0.168.3; python_version >= '3.11'
 fastapi==0.162.5; python_version < '3.11'
-starlette==1.11.1; python_version >= '3.11'
+starlette==1.11.2; python_version >= '3.11'
 starlette==1.7.0; python_version < '3.11'
 uvicorn[standard]==0.58.0; python_version >= '3.11'
 uvicorn[standard]==0.54.0; python_version < '3.11'
@@ -48,13 +48,13 @@ python-multipart==0.0.32; python_version < '3.11'
 # Passkey sign-in (required): checks the browser's WebAuthn answers (the
 # signature, the challenge, the site name) for services/passkeys.py. It pulls
 # in cbor2 and pyOpenSSL beside cryptography, which is already here.
-webauthn==3.0.1
+webauthn==3.1.0
 
 # HTML templating engine for the web UI (required)
 jinja2==3.1.6
 
 # AI vision providers (optional - install whichever providers you use)
-google-genai==3.9.0; python_version >= '3.11'   # Gemini vision/enrichment provider
+google-genai==3.12.0; python_version >= '3.11'   # Gemini vision/enrichment provider
 google-genai==2.33.0; python_version < '3.11'
 anthropic==2.23.0            # Anthropic Claude vision/enrichment provider
 # OpenAI is accessed via httpx directly - no SDK needed
@@ -72,7 +72,7 @@ Pillow==12.3.0; python_version < '3.11'
 # PDF text extraction for the "Import from PDF" recipe upload. Pure Python (no
 # poppler or other system deps); the recipe's text is handed to the same LLM
 # extractor the URL import fallback uses.
-pypdf==7.4.0
+pypdf==7.4.2
 
 # Renders a scanned / image-only PDF's pages to images so the vision AI can read
 # them (the "Import from PDF" fallback). Its wheels bundle the PDFium engine and
@@ -86,7 +86,7 @@ pypdfium2==5.15.2
 # 15.14.0 needs Python 3.11.5, and Debian and Raspberry Pi OS bookworm ship 3.11.2,
 # so a satellite there could not install this file. CI runs the newest 3.11 and
 # does not notice.
-recipe-scrapers==15.13.0; python_version >= '3.11'
+recipe-scrapers==15.14.0; python_version >= '3.11'
 recipe-scrapers==15.12.0; python_version < '3.11'
 
 # Flexible date parsing for expiry date extraction (required)
