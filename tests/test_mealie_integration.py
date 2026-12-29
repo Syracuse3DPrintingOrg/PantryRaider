@@ -353,3 +353,40 @@ def test_to_quantity_rejects_non_finite_and_absurd_amounts(value):
     ("1/2", 0.5), ("1 1/2", 1.5), (3, 3.0), ("2", 2.0), (9999, 9999.0), (0, 0.0)])
 def test_to_quantity_keeps_real_amounts(value, expected):
     assert recipe_match._to_quantity(value) == expected
+
+
+# ── Shopping list fallback when the page has no list id ──────────────────────
+
+def _shopping_handler(lists, calls):
+    def handler(request):
+        calls.append((request.method, request.url.path))
+        if request.url.path.endswith("/shopping/lists"):
+            if request.method == "POST":
+                return httpx.Response(201, json={"id": "new-list"})
+            return httpx.Response(200, json={"items": lists})
+        return httpx.Response(404, json={"detail": "nope"})
+    return handler
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("lists, expected, creates", [
+    ([{"id": "first"}, {"id": "second"}], "first", False),
+    ([], "new-list", True),
+])
+async def test_ensure_shopping_list_uses_first_or_creates_one(
+        monkeypatch, lists, expected, creates):
+    """Adding an item with no list id must land on a real list: the first one,
+    or a new one when the household has none. Passing "" through made Mealie
+    answer 422."""
+    monkeypatch.setattr(settings, "mealie_base_url", "http://mealie.test")
+    monkeypatch.setattr(settings, "mealie_api_key", "t")
+    calls = []
+    original = m._client
+    m.reset_cache()
+    m._client = _mock_client(_shopping_handler(lists, calls))
+    try:
+        assert await MealieClient().ensure_shopping_list() == expected
+        assert any(method == "POST" for method, _ in calls) is creates
+    finally:
+        m._client = original
+        m.reset_cache()
