@@ -402,9 +402,18 @@ async function applyReceiptPrices() {
 
 // Clears the stored result server-side too (and archives its Review inbox
 // note), so the card does not come back on the next visit.
+// The card closes only once the server has cleared it: closed after a failed
+// dismiss, it would simply be back on the next visit.
 async function dismissReceipt() {
   stopReceiptPolling();
-  try { await fetch('receipt/dismiss', { method: 'POST' }); } catch (_) {}
+  try {
+    const r = await fetch('receipt/dismiss', { method: 'POST' });
+    if (!r.ok) throw new Error(await prErrText(r));
+  } catch (e) {
+    shoppingMsg('Could not dismiss the receipt. ' + shoppingReason(e));
+    return;
+  }
+  shoppingMsg('');
   closeReceiptCard();
 }
 

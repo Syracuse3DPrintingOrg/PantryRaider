@@ -28,6 +28,17 @@ function pendingNotice(text) {
   el.classList.remove('d-none');
 }
 
+// True while the person is in one of the list's own fields. A field saves
+// only when it is left, so rebuilding the list under it would throw away what
+// is being typed.
+function editingPending() {
+  const el = document.activeElement;
+  return !!(el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && el.closest('#pending-list'));
+}
+
+// Only the timed refresh comes with a signal (from PR.poller), and it is the
+// only one that waits for typing to finish. A refresh the person asked for, or
+// one after their own change, always redraws.
 async function loadPending(signal) {
   let r, data;
   try {
@@ -44,6 +55,8 @@ async function loadPending(signal) {
     pendingNotice('The pending list did not refresh. ' + prReason(e));
     return;
   }
+  // The answer can arrive after typing began: drop it, the next tick asks again.
+  if (signal && editingPending()) return;
   pendingNotice('');
   if (!r.ok) {
     // A satellite whose main server is unreachable gets an honest JSON
@@ -173,6 +186,14 @@ async function loadPending(signal) {
 }
 
 async function patchItem(id, field, value, el) {
+  // A blank Quantity box arrives as NaN, which the server drops while still
+  // answering OK, and a 0 would be added as 1. Neither is saved: the box goes
+  // back to the last amount that was.
+  if (field === 'quantity' && !(Number.isFinite(value) && value > 0)) {
+    if (el) el.value = el.defaultValue;
+    showToast('Enter a quantity above 0.', true);
+    return;
+  }
   try {
     const r = await fetch(`pending/${id}`, {
       method: 'PATCH',
@@ -185,6 +206,8 @@ async function patchItem(id, field, value, el) {
       el.querySelector('option[value="grocy"]')?.remove();
     }
     if (el) {
+      // The saved amount is now the one a bad entry falls back to.
+      if (field === 'quantity') el.defaultValue = el.value;
       el.classList.add('field-saved');
       setTimeout(() => el.classList.remove('field-saved'), 800);
     }
@@ -566,10 +589,12 @@ function actionBtn(label, variant, onclick) {
 }
 
 async function loadActionItems(signal) {
-  let data = { items: [] };
+  let data;
   try {
     const r = await fetch('action-items', { cache: 'no-store', signal });
-    if (r.ok) data = await r.json();
+    // A failed load is not an empty inbox: keep what is shown.
+    if (!r.ok) return;
+    data = await r.json();
   } catch (e) { /* offline: leave the section as-is */ return; }
   const section = document.getElementById('action-items-section');
   const list = document.getElementById('action-items-list');
@@ -586,17 +611,25 @@ async function archiveAllActionItems() {
   const n = document.getElementById('action-items-count').textContent;
   if (n !== '0' && !(await PR.confirmBox('Archive all ' + n + ' action items?', { ok: 'Archive' }))) return;
   try {
-    await fetch('action-items/archive-all', { method: 'POST',
+    const r = await fetch('action-items/archive-all', { method: 'POST',
       headers: { 'Content-Type': 'application/json' }, body: '{}' });
-  } catch (e) { showToast('Could not archive', true); return; }
+    if (!r.ok) { showToast('Could not archive. ' + await prErrText(r), true); return; }
+  } catch (e) { showToast('Could not archive. ' + prReason(e), true); return; }
   loadActionItems();
 }
 
+// Snooze, Archive or Dismiss one item. The server answers an error status when
+// it could not do it, and OK with ok: false when the item is no longer there.
 async function actionItemAct(id, action) {
   try {
-    await fetch('action-items/' + id + '/' + action, { method: 'POST',
+    const r = await fetch('action-items/' + encodeURIComponent(id) + '/' + action, { method: 'POST',
       headers: { 'Content-Type': 'application/json' }, body: '{}' });
-  } catch (e) { showToast('Could not update the item', true); return; }
+    if (!r.ok) { showToast('Could not update the item. ' + await prErrText(r), true); return; }
+    const data = await r.json().catch(() => ({}));
+    if (data.ok === false) {
+      showToast(data.error || data.detail || 'That item is no longer in the inbox.', true);
+    }
+  } catch (e) { showToast('Could not update the item. ' + prReason(e), true); return; }
   loadActionItems();
 }
 
@@ -646,7 +679,11 @@ setInterval(() => { if (!document.hidden) actionItemsTick(); }, 30000);
 loadPending();
 // Headless scanners add items while this page is open, so keep it fresh. A
 // hidden tab skips the refresh and catches up as soon as it is shown again.
-setInterval(() => { if (!document.hidden) pendingTick(); }, 15000);
+// Neither does one that would land while a field in the list is being typed
+// in: it waits for the next tick after the field is left.
+setInterval(() => { if (!document.hidden && !editingPending()) pendingTick(); }, 15000);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { pendingTick(); actionItemsTick(); }
+  if (document.hidden) return;
+  if (!editingPending()) pendingTick();
+  actionItemsTick();
 });

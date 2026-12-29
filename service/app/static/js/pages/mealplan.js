@@ -66,7 +66,13 @@ async function loadPlan() {
 }
 
 async function removeEntry(id) {
-  await fetch('mealie/mealplan/' + id, {method: 'DELETE'});
+  try {
+    const r = await fetch('mealie/mealplan/' + encodeURIComponent(id), {method: 'DELETE'});
+    if (!r.ok) throw new Error(await prErrText(r));
+  } catch (e) {
+    PR.notice('Could not remove that meal. ' + prReason(e));
+  }
+  // Reload either way, so the plan shows what is really there.
   loadPlan();
 }
 
@@ -102,11 +108,14 @@ async function saveEntry() {
     title: document.getElementById('entry-title').value.trim(),
   };
   if (!body.date) { err.textContent = 'Pick a date.'; err.classList.remove('d-none'); return; }
-  const r = await fetch('mealie/mealplan', {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
-  });
-  if (!r.ok) {
-    err.textContent = await prErrText(r);
+  try {
+    const r = await fetch('mealie/mealplan', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error(await prErrText(r));
+  } catch (e) {
+    // A dropped connection lands here too, so the window never just sits open.
+    err.textContent = prReason(e);
     err.classList.remove('d-none');
     return;
   }
@@ -118,5 +127,9 @@ async function saveEntry() {
   loadPlan();
 }
 
-document.getElementById('entry-date').value = new Date().toISOString().slice(0, 10);
+// Today on the kitchen's own calendar. toISOString() gives the UTC date, which
+// is already tomorrow on a US evening.
+const _today = new Date();
+document.getElementById('entry-date').value = _today.getFullYear() + '-' +
+  String(_today.getMonth() + 1).padStart(2, '0') + '-' + String(_today.getDate()).padStart(2, '0');
 loadPlan();

@@ -521,6 +521,16 @@ async function openCookPreview(cid) {
   cartBtn.className = 'btn btn-outline-warning' + (missing ? '' : ' d-none');
   cartBtn.innerHTML = `<i class="bi bi-cart-plus me-1"></i>Add to cart${missing ? ` (${missing})` : ''}`;
 
+  // Print is one shared button: put it back to its ready state, or the
+  // "Sent to printer" from the last recipe would leave it dead for this one.
+  // Absent when printing is turned off.
+  const printBtn = document.getElementById('cpv-print');
+  if (printBtn) {
+    printBtn.disabled = false;
+    printBtn.className = 'btn btn-outline-secondary';
+    printBtn.innerHTML = '<i class="bi bi-printer me-1"></i>Print';
+  }
+
   const cookBtn = document.getElementById('cpv-cook');
   cookBtn.disabled = true;
   cookBtn.className = 'btn btn-primary';
@@ -630,18 +640,19 @@ async function printFromPreview(btn) {
 // Add to cart from the quick view: put the missing ingredients on the Mealie
 // shopping list. A saved recipe reuses add-missing (re-matched against current
 // stock); a web recipe adds its already-computed buy list without saving.
+// Either way the result shows on the button itself: the popup has one cart
+// button for every recipe, so it must stay in the page for the next one.
 async function cartFromPreview(btn) {
   const s = cookPreview;
   if (!s) return;
-  if (s.source === 'mealie') return addMissing(s.slug, btn);
-  const items = s.unmatched_ingredients || [];
+  const saved = s.source === 'mealie';
   const orig = btn.innerHTML;
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
   try {
-    const r = await fetch('mealie/shopping/add-items', {
+    const r = await fetch(saved ? 'mealie/suggest/add-missing' : 'mealie/shopping/add-items', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({items}),
+      body: JSON.stringify(saved ? {slug: s.slug} : {items: s.unmatched_ingredients || []}),
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || d.message || r.statusText);
@@ -866,7 +877,11 @@ let planRecipeId = null;
 function openPlan(recipeId, name) {
   planRecipeId = recipeId;
   document.getElementById('plan-recipe-name').textContent = name;
-  document.getElementById('plan-date').value = new Date().toISOString().slice(0, 10);
+  // Today on the kitchen's own calendar. toISOString() gives the UTC date,
+  // which is already tomorrow on a US evening.
+  const now = new Date();
+  document.getElementById('plan-date').value = now.getFullYear() + '-' +
+    String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
   document.getElementById('plan-error').classList.add('d-none');
   new bootstrap.Modal(document.getElementById('planModal')).show();
 }
@@ -893,6 +908,10 @@ async function savePlan() {
 
 // AI inventory-based suggestions
 let aiGeneratedRecipe = null;
+// Set once the recipe on screen has been saved, so a second click on the Save
+// button can never post it again. `url` is its page in Mealie, or empty when
+// there is no Mealie to open it in.
+let aiSavedRecipe = null;
 // The suggestions on screen. Their cards pass an index, never the name itself,
 // so a suggestion name cannot turn into code inside an onclick handler.
 let aiSuggestions = [];
@@ -1029,9 +1048,17 @@ async function copycatDish() {
 
 async function openAiPreview(name, extraInstruction) {
   aiGeneratedRecipe = null;
+  aiSavedRecipe = null;
   const modal = new bootstrap.Modal(document.getElementById('aiPreviewModal'));
   document.getElementById('aipv-name').textContent = `Generating "${name}"…`;
-  document.getElementById('aipv-save').disabled = true;
+  // A new recipe starts unsaved: put the Save button back as the page drew it,
+  // or the green "Saved" from the last recipe would still be showing.
+  const saveBtn = document.getElementById('aipv-save');
+  if (saveBtn.dataset.unsaved === undefined) saveBtn.dataset.unsaved = saveBtn.innerHTML;
+  saveBtn.className = 'btn btn-info';
+  saveBtn.innerHTML = saveBtn.dataset.unsaved;
+  saveBtn.disabled = true;
+  document.getElementById('aipv-cook').disabled = true;
   document.getElementById('aipv-loading').classList.remove('d-none');
   document.getElementById('aipv-body').classList.add('d-none');
   document.getElementById('aipv-error').classList.add('d-none');
@@ -1067,11 +1094,16 @@ async function openAiPreview(name, extraInstruction) {
 
 async function saveAiRecipe(btn) {
   if (!aiGeneratedRecipe) return;
+  // Already saved: the button now only opens the saved recipe.
+  if (aiSavedRecipe) {
+    if (aiSavedRecipe.url) window.open(aiSavedRecipe.url, '_blank', 'noopener');
+    return;
+  }
   const orig = btn.innerHTML;
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving…';
+  const d = aiGeneratedRecipe;
   try {
-    const d = aiGeneratedRecipe;
     const r = await fetch('mealie/recipes/create', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
@@ -1082,13 +1114,24 @@ async function saveAiRecipe(btn) {
     });
     const res = await r.json();
     if (!r.ok) throw new Error(res.detail || r.statusText);
+    // A different recipe was generated while this one saved: the button now
+    // belongs to that one and must stay as it is.
+    if (aiGeneratedRecipe !== d) return;
+    // Only a real Mealie address gives somewhere to open. The built-in recipe
+    // book answers with none, and then the button just reads Saved.
+    const url = res.mealie_url && res.slug
+      ? `${res.mealie_url}/g/home/r/${encodeURIComponent(res.slug)}` : '';
+    aiSavedRecipe = {url};
     btn.className = 'btn btn-success';
-    btn.innerHTML = '<i class="bi bi-check-circle me-1"></i>Saved';
-    btn.onclick = () => window.open(`${res.mealie_url}/g/home/r/${res.slug}`, '_blank');
-    btn.disabled = false;
+    btn.innerHTML = url
+      ? '<i class="bi bi-check-circle me-1"></i>Saved. Open in Mealie'
+      : '<i class="bi bi-check-circle me-1"></i>Saved';
+    btn.disabled = !url;
   } catch (e) {
-    btn.disabled = false;
-    btn.innerHTML = orig;
+    if (aiGeneratedRecipe === d) {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+    }
     PR.notice('Save failed: ' + e.message);
   }
 }
