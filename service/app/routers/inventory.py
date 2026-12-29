@@ -25,6 +25,31 @@ router = APIRouter(prefix="/inventory", tags=["inventory"])
 # They are caught before the catch-all, which would make them 500s.
 _ROW_STATUS = {"group": 409, "gone": 404, "changed": 409}
 
+# Grocy not answering as Grocy (down, something else on its address, its own
+# setup broken) is a 502, the same as /inventory/stock and /inventory/dashboard
+# answer for it, so a page can tell an outage from a fault in this app.
+_OUTAGE_KINDS = {"unreachable", "bad_response", "config"}
+
+_GROCY_STATUS = re.compile(r"Grocy (\d{3}) on ")
+
+
+def _grocy_error_status(e: GrocyError) -> int:
+    """The status a write answers a GrocyError with. Pure.
+
+    A row refusal keeps its own status, an outage is 502, and a request Grocy
+    itself turned down (it answered 4xx: no stock left, an unknown product)
+    is 400. Anything else is still the 500 it always was.
+    """
+    if e.kind in _ROW_STATUS:
+        return _ROW_STATUS[e.kind]
+    if e.kind in _OUTAGE_KINDS:
+        return 502
+    if e.kind == "http":
+        said = _GROCY_STATUS.match(str(e))
+        if said and said.group(1).startswith("4"):
+            return 400
+    return 500
+
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -121,10 +146,12 @@ async def consume_item(product_id: int, amount: float = 1.0,
     if best_before_date is not None:
         problem = _best_by_scope_error(best_before_date, location_id,
                                        "best_before_date", "location_id")
-        if problem is None and not amount > 0:
-            problem = "amount must be more than 0"
         if problem:
             raise HTTPException(422, problem)
+    # With or without a row: nothing, less than nothing, or not a number is
+    # never an amount to use up.
+    if not math.isfinite(amount) or amount <= 0:
+        raise HTTPException(422, "amount must be more than 0")
     grocy = GrocyClient()
     try:
         if best_before_date is not None:
@@ -133,7 +160,7 @@ async def consume_item(product_id: int, amount: float = 1.0,
         return await grocy.consume_stock(product_id, amount,
                                          location_id=location_id)
     except GrocyError as e:
-        raise HTTPException(_ROW_STATUS.get(e.kind, 500), str(e))
+        raise HTTPException(_grocy_error_status(e), str(e))
     except Exception as e:
         raise HTTPException(500, str(e))
 
@@ -163,7 +190,7 @@ async def open_item(product_id: int, amount: float = 1.0,
             return await grocy.open_stock_group(product_id, location_id, best_before_date)
         return await grocy.open_stock(product_id, amount)
     except GrocyError as e:
-        raise HTTPException(_ROW_STATUS.get(e.kind, 500), str(e))
+        raise HTTPException(_grocy_error_status(e), str(e))
     except Exception as e:
         raise HTTPException(500, str(e))
 
@@ -250,7 +277,7 @@ async def edit_item(product_id: int, body: EditRequest):
                 from_best_before_date=body.from_best_before_date)
         return await grocy.edit_product(product_id, body.category, bbd)
     except GrocyError as e:
-        raise HTTPException(_ROW_STATUS.get(e.kind, 500), str(e))
+        raise HTTPException(_grocy_error_status(e), str(e))
     except Exception as e:
         raise HTTPException(500, str(e))
 
@@ -286,7 +313,7 @@ async def set_amount(product_id: int, body: AmountRequest):
             best_before_date=body.best_before_date,
             expected_amount=body.expected_amount)
     except GrocyError as e:
-        raise HTTPException(_ROW_STATUS.get(e.kind, 500), str(e))
+        raise HTTPException(_grocy_error_status(e), str(e))
     except Exception as e:
         raise HTTPException(500, str(e))
 
@@ -346,7 +373,7 @@ async def move_item(product_id: int, body: MoveRequest, db: Session = Depends(ge
                                         from_location_id=body.from_location_id,
                                         **scope)
     except GrocyError as e:
-        raise HTTPException(_ROW_STATUS.get(e.kind, 500), str(e))
+        raise HTTPException(_grocy_error_status(e), str(e))
     except Exception as e:
         raise HTTPException(500, str(e))
 
