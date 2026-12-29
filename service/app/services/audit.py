@@ -25,8 +25,10 @@ itself.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+import weakref
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -41,6 +43,31 @@ from .state_writer import StateWriter
 # begins counting the whole pantry instead of refusing the scan.
 ALL_AREAS_LABEL = "All areas"
 _ALL_AREAS_SENTINELS = {"", "__all__", "all areas", "all"}
+
+
+class NoAuditSession(RuntimeError):
+    """A scan arrived with no audit open (never started, or stopped while the
+    scan's barcode was being looked up)."""
+
+
+_start_locks: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+
+
+def start_lock() -> asyncio.Lock:
+    """The lock every route holds while it opens a session: across reading
+    the expected stock and the start itself.
+
+    A scan in audit mode opens a whole-pantry session when none is open, and
+    reading the stock for it takes a moment. Without the lock two scans (or a
+    scan and a start pressed on the audit page) could both find no session
+    and both start one, the second wiping the first one's scans. One per
+    event loop (the app has one; each test client brings its own).
+    """
+    loop = asyncio.get_running_loop()
+    lock = _start_locks.get(loop)
+    if lock is None:
+        lock = _start_locks[loop] = asyncio.Lock()
+    return lock
 
 
 def is_all_areas(location) -> bool:
@@ -199,31 +226,58 @@ def start(location: str, expected: list[dict] | None = None) -> dict:
     return status()
 
 
-def record_scan(name: str, barcode: str | None = None) -> dict:
+def _whole(number: float):
+    """A count as a plain int when it is one, so 2 scans still read "2"."""
+    return int(number) if float(number).is_integer() else number
+
+
+def record_scan(name: str, barcode: str | None = None,
+                product_id: int | None = None, amount: float | None = None) -> dict:
     """Record one scanned item against the active session, by resolved name.
 
     Returns a small result describing the match: "matched" when the name lines up
     with an expected item, "unexpected" when it does not belong at this location.
-    A repeat scan of the same item bumps its count. Raises if no session is
-    active so the caller can surface that the user must start audit mode first."""
+    A repeat scan of the same item bumps its count. Raises NoAuditSession if no
+    session is active so the caller can surface that the user must start audit
+    mode first.
+
+    ``product_id`` is the Grocy product the barcode is registered to, when
+    Grocy knew it: the scan then lands on that product's expected row even if
+    the two names differ. ``amount`` is how many stock units one scan of this
+    barcode stands for (a 6-pack barcode counts 6); without one a scan counts
+    1, as before."""
     nm = (name or "").strip()
     key = normalize(nm)
+    try:
+        step = float(amount) if amount is not None else 1.0
+    except (TypeError, ValueError):
+        step = 1.0
+    if not step > 0 or step == float("inf"):
+        step = 1.0
     # Hold the shared file lock across the whole read-modify-write
     # (FoodAssistant-k7cw) so two workers recording scans at once both land
     # (a count bump can no longer be lost to a concurrent write).
     with state_write_lock(_state_file()):
         if not is_active():
-            raise RuntimeError("no audit session is active")
+            raise NoAuditSession("no audit session is active")
+        if product_id is not None:
+            row = next((e for e in _state["expected"]
+                        if e.get("product_id") is not None
+                        and str(e["product_id"]) == str(product_id)), None)
+            if row is not None:
+                # Count it on the product's own row, under the name the
+                # audit already shows for it.
+                nm, key = row["name"], row["key"]
         if not key:
             return {"status": "ignored", "reason": "empty name"}
         scanned = _state["scanned"]
         entry = scanned.get(key)
         if entry:
-            entry["count"] += 1
+            entry["count"] = _whole(entry["count"] + step)
             if barcode and not entry.get("barcode"):
                 entry["barcode"] = barcode
         else:
-            entry = {"name": nm, "key": key, "count": 1, "barcode": barcode}
+            entry = {"name": nm, "key": key, "count": _whole(step), "barcode": barcode}
             scanned[key] = entry
         _save()
         expected_keys = {e["key"] for e in _state["expected"]}
@@ -240,6 +294,13 @@ def status() -> dict:
     - missing: expected items not yet scanned (likely gone, or moved)
     - unexpected: scanned items that do not belong at this location
     """
+    # Read under the write lock: a scan is recorded from a worker thread, and
+    # walking the scans while one is being added would fail mid-read.
+    with state_write_lock(_state_file()):
+        return _status()
+
+
+def _status() -> dict:
     if not is_active():
         return {"active": False, "location": None, "expected": [], "scanned": [],
                 "missing": [], "unexpected": []}
@@ -290,7 +351,9 @@ def build_corrections(expected: list[dict]) -> list[dict]:
     status() "expected" list. Pure: no session access, no network.
 
     "Counted" means the session actually saw the item: its ``seen`` flag is
-    set, and ``scanned_count`` is what was counted. In the current session
+    set, and ``scanned_count`` is what was counted: one per scan, or the
+    barcode's own Grocy amount per scan when it has one (a 6-pack barcode
+    counts 6, see record_scan). In the current session
     shape a scan always records at least one, so ``seen`` implies a count of
     one or more and a counted zero cannot occur; an expected item that was
     simply never scanned has ``seen`` False and is NEVER corrected (and never

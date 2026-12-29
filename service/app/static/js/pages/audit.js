@@ -11,6 +11,7 @@
   var applyBtn = document.getElementById("applyBtn");
   var applyResult = document.getElementById("applyResult");
   var startResult = document.getElementById("startResult");
+  var stopResult = document.getElementById("stopResult");
   var pollTimer = null;
   var discrepant = 0;        // counted items whose amount differs from Grocy
   var applyDone = false;     // keep the result visible after a run
@@ -77,10 +78,30 @@
     startBtn.disabled = false;
   }
 
+  // Leave the live view only once the server says the audit has stopped.
+  // Going back to the setup card after a failed stop would hide an audit that
+  // is still running and still counting scans.
   stopBtn.addEventListener("click", async function () {
-    try { await fetch("../audit/stop", { method: "POST" }); } catch (e) {}
-    leaveActive();
+    stopBtn.disabled = true;
+    stopResult.classList.add("d-none");
+    try {
+      var r = await fetch("../audit/stop", { method: "POST" });
+      if (!r.ok) {
+        showStopError(await prErrText(r));
+        return;
+      }
+      leaveActive();
+    } catch (e) {
+      showStopError("The audit could not be stopped. " + prReason(e));
+    } finally {
+      stopBtn.disabled = false;
+    }
   });
+
+  function showStopError(text) {
+    stopResult.innerHTML = '<div class="alert alert-danger py-2 mb-0">' + PR.esc(text) + "</div>";
+    stopResult.classList.remove("d-none");
+  }
 
   function showApplyResult(kind, html) {
     applyResult.innerHTML = '<div class="alert alert-' + kind + ' py-2 mb-0">' + html + "</div>";
@@ -139,6 +160,8 @@
     applyCard.classList.add("d-none");
     applyResult.classList.add("d-none");
     applyResult.innerHTML = "";
+    stopResult.classList.add("d-none");
+    stopResult.innerHTML = "";
     loadLocations();
   }
 
@@ -205,6 +228,9 @@
   async function fetchStatus(signal) {
     try {
       var r = await fetch("../audit/status", { headers: { "Accept": "application/json" }, signal: signal });
+      // An error reply says nothing about the audit, which is still running
+      // on the server. Keep the view and let the next tick ask again.
+      if (!r.ok) { return; }
       var s = await r.json();
       if (!s.active) { leaveActive(); return; }
       render(s);

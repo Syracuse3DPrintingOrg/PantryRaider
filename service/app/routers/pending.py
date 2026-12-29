@@ -140,6 +140,42 @@ def grocycode_reply_message(name: str, best_by: str = "") -> str:
     return f"Used up {name}."
 
 
+async def _audit_scan(mode: str, barcode: str, name: str,
+                      product_id: Optional[int], amount: Optional[float]):
+    """Count one scan against the audit session, opening one when needed.
+
+    No session open: begin a whole-pantry count so switching to Audit (from a
+    NeoKey or the mode picker) and scanning just starts counting everything,
+    rather than refusing the scan. A specific area is still chosen on the
+    audit page. Fail-soft: an unreachable Grocy starts with an empty expected
+    set instead of dropping the scan, and the audit page fills it in once
+    Grocy answers. The check and the start share one lock with the audit
+    page's own start, so two scans arriving together open one session, not
+    two with the second wiping the first.
+    """
+    from ..services import audit
+    async with audit.start_lock():
+        if not audit.is_active():
+            try:
+                expected = await GrocyClient().get_full_stock()
+            except Exception:  # noqa: BLE001
+                expected = []
+            await run_in_threadpool(audit.start, audit.ALL_AREAS_LABEL, expected)
+    try:
+        result = await run_in_threadpool(
+            audit.record_scan, name, barcode, product_id, amount)
+    except audit.NoAuditSession:
+        # The audit was stopped between the check and the count. A 200
+        # status object, like every other scan outcome.
+        return JSONResponse(
+            {"mode": mode, "status": "no_session", "barcode": barcode,
+             "error": "The audit ended before this scan was counted. "
+                      "Scan again to start a new count."},
+            status_code=200,
+        )
+    return {"mode": mode, **result}
+
+
 async def _consume_grocycode(barcode: str, quantity: float):
     """Act on a scanned grocycode: consume that exact stock entry.
 
@@ -179,16 +215,8 @@ async def _consume_grocycode(barcode: str, quantity: float):
         # Audit is a read-only count: record the scan, never consume. Mirrors
         # the barcode audit branch, including opening a whole-pantry session
         # when none is active yet.
-        from ..services import audit
-        if not audit.is_active():
-            try:
-                expected = await grocy.get_full_stock()
-            except Exception:  # noqa: BLE001
-                expected = []
-            await run_in_threadpool(audit.start, audit.ALL_AREAS_LABEL, expected)
-        result = await run_in_threadpool(
-            audit.record_scan, name or f"Product {product_id}", barcode)
-        return {"mode": mode, **result}
+        return await _audit_scan(
+            mode, barcode, name or f"Product {product_id}", product_id, None)
 
     try:
         if stock_entry_id:
@@ -463,27 +491,22 @@ async def scan_barcode(body: ScanRequest, request: Request, db: Session = Depend
         # (FoodAssistant-ugku). Nothing is queued or written to Grocy. Resolve the
         # barcode to a product name so it can match the location's expected stock;
         # an unknown code is still recorded under its code so the scan is not lost.
-        from ..services import audit
-        if not audit.is_active():
-            # No session open: begin a whole-pantry count so switching to Audit
-            # (from a NeoKey or the mode picker) and scanning just starts
-            # counting everything, rather than refusing the scan. A specific
-            # area is still chosen on the audit page. Fail-soft: an unreachable
-            # Grocy starts with an empty expected set instead of dropping the
-            # scan, and the audit page fills it in once Grocy answers.
-            try:
-                expected = await GrocyClient().get_full_stock()
-            except Exception:  # noqa: BLE001
-                expected = []
-            await run_in_threadpool(audit.start, audit.ALL_AREAS_LABEL, expected)
+        # Grocy is asked first, like the inventory scan does: the expected rows
+        # are Grocy products, so a barcode Grocy knows counts as that product
+        # (and as many as the barcode stands for), whatever name the outside
+        # lookup would give it.
+        from .audit import grocy_scan_match
+        known = await grocy_scan_match(barcode)
+        if known:
+            return await _audit_scan(mode, barcode, known["name"],
+                                     known["product_id"], known["amount"])
         name = f"Unknown ({barcode})"
         try:
             item = await lookup_barcode(barcode, db)
             name = item.name
         except (BarcodeNotFound, BarcodeServiceError):
             pass
-        result = await run_in_threadpool(audit.record_scan, name, barcode)
-        return {"mode": mode, **result}
+        return await _audit_scan(mode, barcode, name, None, None)
     if mode == "consume":
         grocy = GrocyClient()
         try:
