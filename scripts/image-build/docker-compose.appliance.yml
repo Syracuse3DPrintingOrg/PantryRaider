@@ -121,7 +121,7 @@ services:
     logging: *default-logging
 
   ollama:
-    image: ollama/ollama:0.40.22   # pinned; matches docker-compose.prod.yml
+    image: ollama/ollama:0.40.26   # pinned; matches docker-compose.prod.yml
     container_name: foodassistant-ollama
     profiles: ["with-ollama"]
     volumes:

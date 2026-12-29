@@ -257,7 +257,7 @@ services:
   # After starting, pull a vision model:
   #   docker exec foodassistant-ollama ollama pull gemma4:e4b
   ollama:
-    image: ollama/ollama:0.40.22   # pinned; see "Upgrading pinned images" in README
+    image: ollama/ollama:0.40.26   # pinned; see "Upgrading pinned images" in README
     container_name: foodassistant-ollama
     profiles: ["with-ollama"]
     volumes:
