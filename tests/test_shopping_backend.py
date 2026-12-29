@@ -507,3 +507,101 @@ def test_mealie_mode_shopping_unchanged(client, monkeypatch):
 
     # clear-done is a Grocy-list affordance only.
     assert client.post("/mealie/shopping/clear-done", json={}).status_code == 400
+
+
+# ── Failures are told, not hidden ────────────────────────────────────────────
+
+def _saved_recipe(client, name, ingredients):
+    r = client.post("/mealie/recipes/create", json={
+        "name": name, "ingredients": ingredients, "instructions": ["Combine."]})
+    assert r.status_code == 200, r.text
+    return r.json()["slug"]
+
+
+def test_add_missing_adds_nothing_when_stock_cannot_be_read(client, grocy_store, monkeypatch):
+    # An unreadable stock used to read as an empty one, so every ingredient
+    # went on the list with a success message.
+    from app.services.grocy import GrocyClient, GrocyError
+
+    async def down(self):
+        raise GrocyError("Grocy is not reachable right now.", kind="unreachable")
+
+    monkeypatch.setattr(GrocyClient, "get_full_stock", down)
+    slug = _saved_recipe(client, f"Caper Toast {_TAG}", ["capers", "sourdough"])
+    try:
+        r = client.post("/mealie/suggest/add-missing", json={"slug": slug})
+        assert r.status_code == 502
+        assert "not reachable" in r.json()["detail"]
+        assert grocy_store.items == {}
+    finally:
+        client.delete(f"/recipes/{slug}")
+
+
+def test_add_items_is_a_502_when_no_item_could_be_added(client, grocy_store, monkeypatch):
+    from app.services.grocy import GrocyClient, GrocyError
+
+    async def refuse(self, list_id, note, amount=1.0, product_id=None):
+        raise GrocyError("Grocy 400 on /objects/shopping_list: no such list")
+
+    monkeypatch.setattr(GrocyClient, "add_shopping_item", refuse)
+    r = client.post("/mealie/shopping/add-items", json={"items": ["capers", "harissa"]})
+    assert r.status_code == 502
+    assert "no such list" in r.json()["detail"]
+
+
+def test_add_items_names_the_lines_that_were_not_added(client, grocy_store, monkeypatch):
+    from app.services.grocy import GrocyClient, GrocyError
+    real_add = GrocyClient.add_shopping_item
+
+    async def picky(self, list_id, note, amount=1.0, product_id=None):
+        if note == "harissa":
+            raise GrocyError("Grocy 400 on /objects/shopping_list: refused")
+        return await real_add(self, list_id, note, amount, product_id=product_id)
+
+    monkeypatch.setattr(GrocyClient, "add_shopping_item", picky)
+    r = client.post("/mealie/shopping/add-items",
+                    json={"items": ["capers", "harissa", "olives"]})
+    assert r.status_code == 200
+    d = r.json()
+    assert d["ok"] is True and d["added"] == 2
+    assert d["items"] == ["capers", "harissa", "olives"]
+    assert d["failed"] == ["harissa"]
+    assert d["list_name"] == "Shopping list"
+    assert "2 of 3" in d["message"] and "harissa" in d["message"]
+
+
+def test_add_items_with_every_line_added_reports_no_failures(client, grocy_store):
+    d = client.post("/mealie/shopping/add-items", json={"items": ["capers"]}).json()
+    assert d["failed"] == []
+    assert d["message"] == 'Added 1 item to "Shopping list".'
+
+
+@pytest.mark.parametrize("method, url, body", [
+    ("POST", "/mealie/shopping/items", {"list_id": "not-a-number", "note": "Eggs"}),
+    ("POST", "/mealie/shopping/add-items", {"list_id": "not-a-number", "items": ["Eggs"]}),
+    ("POST", "/mealie/shopping/clear-done", {"list_id": "not-a-number"}),
+    ("PUT", "/mealie/shopping/items/not-a-number", {"checked": True}),
+    ("DELETE", "/mealie/shopping/items/not-a-number", None),
+])
+def test_an_id_grocy_could_not_hold_is_a_plain_400(client, grocy_store, method, url, body):
+    # A Mealie list id left in a page after the list moved to Grocy, say.
+    # It used to be a 500 on add and a 502 quoting "invalid literal for
+    # int()" everywhere else.
+    r = client.request(method, url, json=body)
+    assert r.status_code == 400, r.text
+    detail = r.json()["detail"]
+    assert "could not be found" in detail
+    assert "invalid literal" not in detail
+    assert grocy_store.items == {}
+
+
+def test_a_put_without_checked_leaves_the_done_state_alone(client, grocy_store):
+    a = client.post("/mealie/shopping/items", json={"list_id": "1", "note": "Apples"}).json()["id"]
+    assert client.put(f"/mealie/shopping/items/{a}", json={"checked": True}).status_code == 200
+    assert grocy_store.items[a]["done"] == 1
+    # A caller that sends the item without the flag is not unchecking it.
+    r = client.put(f"/mealie/shopping/items/{a}", json={"note": "Apples"})
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert grocy_store.items[a]["done"] == 1
+    assert client.put(f"/mealie/shopping/items/{a}", json={"checked": False}).status_code == 200
+    assert grocy_store.items[a]["done"] == 0

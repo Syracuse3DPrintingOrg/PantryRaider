@@ -235,31 +235,33 @@ async def _consume_active_recipe(recipe: dict) -> list[str]:
     """Consume one unit of each Grocy stock item matching an active-recipe
     ingredient. Best-effort and pure of HTTP failures: returns the names
     consumed, or [] when Grocy is unreachable."""
+    from ..services import recipe_match
     from ..services.grocy import GrocyClient
-    from ..services.recipe_match import _tokens
     try:
         stock = await GrocyClient().get_full_stock()
     except Exception:
         return []
-    # A product kept in several places has one row per place; the consume is
-    # product-wide, so cap it at the product's total, not one place's share.
-    inv = [{"product_id": s["product_id"], "name": s["name"],
-            "amount": s.get("product_amount", s["amount"]),
-            "tokens": _tokens(s["name"])}
-           for s in stock if s.get("product_id") and _tokens(s["name"])]
+    # The same matching the Cook page counts its matched ingredients with, so
+    # "chicken broth" never takes the chicken breast for sharing a word. An
+    # active recipe keeps each ingredient's text under "name".
+    hits = recipe_match.matching_stock_rows(
+        [{"note": str(ing.get("name") or "")}
+         for ing in recipe.get("ingredients") or []],
+        [s for s in stock if s.get("product_id")])
     consumed: list[str] = []
     seen: set[int] = set()
     grocy = GrocyClient()
-    for ing in recipe.get("ingredients") or []:
-        toks = _tokens(str(ing.get("name") or ""))
-        if not toks:
-            continue
-        hit = next((s for s in inv if toks & s["tokens"]), None)
-        if not hit or hit["product_id"] in seen:
+    for hit in hits:
+        # Two ingredients met by one product use it once.
+        if hit["product_id"] in seen:
             continue
         seen.add(hit["product_id"])
+        # A product kept in several places has one row per place; the consume
+        # is product-wide, so cap it at the product's total, not one place's
+        # share.
+        amount = hit.get("product_amount", hit["amount"])
         try:
-            await grocy.consume_stock(hit["product_id"], min(1.0, hit["amount"]))
+            await grocy.consume_stock(hit["product_id"], min(1.0, amount))
             consumed.append(hit["name"])
         except Exception:
             pass
