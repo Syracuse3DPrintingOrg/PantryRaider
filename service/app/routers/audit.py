@@ -58,6 +58,34 @@ class AuditScanRequest(BaseModel):
     name: str = ""
 
 
+_NO_SESSION = {"status": "no_session",
+               "error": "Start an audit at a location first."}
+
+
+async def grocy_scan_match(barcode: str) -> dict | None:
+    """The Grocy product a scanned barcode is registered to, or None.
+
+    The audit's expected rows are Grocy products under Grocy's names, so a
+    barcode Grocy knows is counted as that product, whatever Open Food Facts
+    would call it. ``amount`` is how many stock units one scan stands for:
+    the barcode's own amount in Grocy, converted to the product's stock unit
+    (a 6-pack barcode counts 6). Never raises: when Grocy does not know the
+    barcode or cannot be reached, the caller falls back to the usual lookup.
+    """
+    try:
+        match = await GrocyClient().find_barcode(barcode)
+    except Exception:  # noqa: BLE001 - Grocy down: the name lookup still works
+        return None
+    if not match or not match.get("name"):
+        return None
+    try:
+        amount = float(match.get("amount") or 1) * float(match.get("factor") or 1)
+    except (TypeError, ValueError):
+        amount = 1.0
+    return {"name": match["name"], "product_id": match.get("product_id"),
+            "amount": amount if amount > 0 else 1.0}
+
+
 async def _stock_for_location(location: str) -> list[dict]:
     """The Grocy stock entries whose location (or storage bucket) matches.
 
@@ -100,33 +128,39 @@ async def audit_start(body: StartRequest, request: Request):
     scopes it to that one area, as before."""
     if _upstream():
         return await _forward(request, "/start")
-    try:
-        if audit.is_all_areas(body.location):
-            expected = await GrocyClient().get_full_stock()
-        else:
-            expected = await _stock_for_location(body.location.strip())
-    except GrocyError as e:
-        raise HTTPException(502, str(e))
-    return await run_in_threadpool(audit.start, body.location, expected)
+    # The same lock a scan's own start takes, so a scan that opens a session
+    # while this one reads the stock cannot be wiped by it, or wipe it.
+    async with audit.start_lock():
+        try:
+            if audit.is_all_areas(body.location):
+                expected = await GrocyClient().get_full_stock()
+            else:
+                expected = await _stock_for_location(body.location.strip())
+        except GrocyError as e:
+            raise HTTPException(502, str(e))
+        return await run_in_threadpool(audit.start, body.location, expected)
 
 
 @router.post("/scan")
 async def audit_scan(body: AuditScanRequest, request: Request):
     """Record a scan against the active audit session (read-only, no Grocy write).
 
-    Resolves a barcode to a product name via the same lookup the pending queue
-    uses; an unknown barcode is still recorded under its code so the scan is not
-    lost. Returns a 200 status object even on a failure so a headless scan never
-    hard-fails."""
+    A barcode is resolved through Grocy first (the product it is registered
+    to, and how many one scan stands for), then through the same lookup the
+    pending queue uses; an unknown barcode is still recorded under its code so
+    the scan is not lost. Returns a 200 status object even on a failure so a
+    headless scan never hard-fails."""
     if _upstream():
         return await _forward(request, "/scan")
     if not audit.is_active():
-        return JSONResponse(
-            {"status": "no_session", "error": "Start an audit at a location first."},
-            status_code=200,
-        )
+        return JSONResponse(_NO_SESSION, status_code=200)
     name = (body.name or "").strip()
     barcode = (body.barcode or "").strip()
+    product_id = amount = None
+    if not name and barcode:
+        known = await grocy_scan_match(barcode)
+        if known:
+            name, product_id, amount = known["name"], known["product_id"], known["amount"]
     if not name and barcode:
         # SessionLocal directly: lookup_barcode caches resolved products in the
         # local DB, but an audit never mutates Grocy, so a short-lived read
@@ -141,7 +175,12 @@ async def audit_scan(body: AuditScanRequest, request: Request):
             db.close()
     if not name:
         raise HTTPException(400, "A barcode or name is required")
-    return await run_in_threadpool(audit.record_scan, name, barcode or None)
+    try:
+        return await run_in_threadpool(
+            audit.record_scan, name, barcode or None, product_id, amount)
+    except audit.NoAuditSession:
+        # The audit was stopped while the barcode was being looked up.
+        return JSONResponse(_NO_SESSION, status_code=200)
 
 
 @router.get("/status")

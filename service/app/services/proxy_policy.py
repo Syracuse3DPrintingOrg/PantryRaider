@@ -156,7 +156,7 @@ _MEALIE_ALLOW = [
     # Mealie v2 scopes these under households/, v1 under groups/.
     ("GET", "api/{households,groups}/{mealplans,shopping/lists}"),
     ("GET", "api/{households,groups}/shopping/lists/SEG"),
-    ("POST", "api/{households,groups}/{mealplans,shopping/items}"),
+    ("POST", "api/{households,groups}/{mealplans,shopping/items,shopping/lists}"),
     ("PUT", "api/{households,groups}/shopping/items/SEG"),
     ("DELETE", "api/{households,groups}/{mealplans,shopping/items}/SEG"),
 ]

@@ -1376,8 +1376,15 @@ async def import_external_recipe(payload: ImportExternalPayload,
                   "mealie_url": settings.mealie_link_url(),
                   "message": f"\"{recipe['name']}\" saved to Mealie."}
     if payload.add_missing_to_list:
-        listing = await add_missing_ingredients(
-            AddMissingPayload(slug=slug, list_id=payload.list_id), db=db)
+        try:
+            listing = await add_missing_ingredients(
+                AddMissingPayload(slug=slug, list_id=payload.list_id), db=db)
+        except HTTPException as e:
+            # The recipe is saved by now. Failing the whole request would
+            # invite a retry that saves it a second time, so say what
+            # happened to the list instead.
+            listing = {"added": 0, "message":
+                       f"The shopping list was not updated: {e.detail}"}
         result["added_to_list"] = listing.get("added", 0)
         result["message"] += f" {listing.get('message', '')}"
     return result
@@ -1864,6 +1871,35 @@ async def import_shared(payload: ImportSharedPayload, db: Session = Depends(get_
             "message": f"\"{name}\" was saved to your recipes."}
 
 
+# What a caller hears when the list or item id it sent is not one Grocy could
+# hold. Grocy ids are whole numbers; anything else is a stale or foreign id
+# (a Mealie one after the list moved to Grocy, say), not a Grocy outage.
+_NO_SUCH_LIST = "That shopping list could not be found."
+_NO_SUCH_ITEM = "That shopping list item could not be found."
+
+
+def _grocy_list_id(list_id) -> int | None:
+    """A Grocy shopping list id from the page, None when the page sent none
+    (the caller then uses the default list). Answers 400 for an id that is
+    not a number."""
+    text = str(list_id or "").strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        raise HTTPException(400, _NO_SUCH_LIST)
+
+
+def _grocy_item_id(item_id) -> int:
+    """A Grocy shopping list item id from the page. Answers 400 for an id
+    that is not a number."""
+    try:
+        return int(str(item_id).strip())
+    except ValueError:
+        raise HTTPException(400, _NO_SUCH_ITEM)
+
+
 class AddMissingPayload(BaseModel):
     slug: str
     list_id: str = ""   # empty = use first available list
@@ -1873,19 +1909,21 @@ async def _add_lines_to_list(items: list[str], list_id: str) -> dict:
     """Add ingredient lines to the active shopping list, whichever backend
     holds it, and answer the shared {ok, added, list_name, items, message}
     shape the Cook page and import flows read. Adds are gathered so one bad
-    line never blocks the rest."""
+    line never blocks the rest. ``failed`` names the lines that were not
+    added; when none could be added the answer is a 502 with the reason,
+    never a success."""
     import asyncio
 
     if _shopping_grocy():
         g = GrocyClient()
+        wanted = _grocy_list_id(list_id)
         try:
-            target_id = (int(list_id) if str(list_id).strip()
-                         else await g.ensure_shopping_list())
+            target_id = wanted if wanted is not None else await g.ensure_shopping_list()
             lists = await g.get_shopping_lists()
-        except (GrocyError, ValueError) as e:
+        except GrocyError as e:
             raise HTTPException(502, str(e))
         list_name = next((l.get("name") for l in lists
-                          if int(l["id"]) == target_id), None) or "Shopping list"
+                          if str(l.get("id")) == str(target_id)), None) or "Shopping list"
         results = await asyncio.gather(
             *(shopping_source.grocy_add_item(str(target_id), item) for item in items),
             return_exceptions=True,
@@ -1905,13 +1943,25 @@ async def _add_lines_to_list(items: list[str], list_id: str) -> dict:
             return_exceptions=True,
         )
 
-    added = sum(1 for r in results if not isinstance(r, Exception))
+    errors = [r for r in results if isinstance(r, BaseException)]
+    failed = [item for item, r in zip(items, results) if isinstance(r, BaseException)]
+    added = len(items) - len(failed)
+    if items and not added:
+        # Nothing landed on the list, so this is not a success.
+        reason = str(errors[0]).strip() or "The shopping list did not answer."
+        raise HTTPException(502, f"Nothing was added to \"{list_name}\": {reason}")
+    if failed:
+        message = (f"Added {added} of {len(items)} items to \"{list_name}\". "
+                   f"Not added: {', '.join(failed)}.")
+    else:
+        message = f"Added {added} item{'s' if added != 1 else ''} to \"{list_name}\"."
     return {
         "ok": True,
         "added": added,
         "list_name": list_name,
         "items": items,
-        "message": f"Added {added} item{'s' if added != 1 else ''} to \"{list_name}\".",
+        "failed": failed,
+        "message": message,
     }
 
 
@@ -1937,13 +1987,15 @@ async def add_missing_ingredients(payload: AddMissingPayload,
         except _mealie().MealieError as e:
             raise HTTPException(502, str(e))
 
-    units = conversions = None
+    # Without the stock there is no telling what is missing: an empty stock
+    # would put every ingredient on the list, so nothing is added instead.
+    grocy = GrocyClient()
     try:
-        grocy = GrocyClient()
         stock = await grocy.get_full_stock()
-        units, conversions = await _unit_tables(grocy)
-    except Exception:
-        stock = []
+    except Exception as e:
+        raise HTTPException(
+            502, f"Could not read Grocy stock, so nothing was added to the list: {e}")
+    units, conversions = await _unit_tables(grocy)
 
     # Reuse the same matching the suggestion ranker does: an ingredient counts
     # as owned when it is in stock OR on the staples list, so items you always
@@ -1998,41 +2050,41 @@ async def cooked_recipe(payload: CookedPayload, db: Session = Depends(get_db)):
         except _mealie().MealieError as e:
             raise HTTPException(502, str(e))
 
-    # Bump the made-before count (FoodAssistant-bjps). The key stays
-    # "mealie:<slug>" on both backends on purpose: native recipes keep their
-    # slug through the migration, so made-before tallies carry over.
-    await run_in_threadpool(
-        lambda: cook_counts.record_cook(db, "mealie", slug=payload.slug,
-                                        title=recipe.get("name")))
-
     grocy = GrocyClient()
     try:
         stock = await grocy.get_full_stock()
     except Exception as e:
         raise HTTPException(502, f"Could not read Grocy stock: {e}")
 
-    from ..services.recipe_match import _tokens, _ingredient_text
-    # One row per place a product is kept; the consume is product-wide, so
-    # cap it at the product's total.
-    inv = [{"product_id": s["product_id"], "name": s["name"],
-            "amount": s.get("product_amount", s["amount"]),
-            "tokens": _tokens(s["name"])}
-           for s in stock if s.get("product_id") and _tokens(s["name"])]
+    # Bump the made-before count (FoodAssistant-bjps), only now that nothing
+    # below can fail the request: a retry after a failed stock read must not
+    # count the recipe twice. The key stays "mealie:<slug>" on both backends
+    # on purpose: native recipes keep their slug through the migration, so
+    # made-before tallies carry over.
+    await run_in_threadpool(
+        lambda: cook_counts.record_cook(db, "mealie", slug=payload.slug,
+                                        title=recipe.get("name")))
+
+    # What gets used up is decided by the same matching the Cook page counted
+    # its matched ingredients with, so "chicken broth" never takes the
+    # chicken breast for sharing a word.
+    hits = recipe_match.matching_stock_rows(
+        recipe.get("recipeIngredient"),
+        [s for s in stock if s.get("product_id")])
 
     consumed, failed = [], []
     seen: set[int] = set()
-    for ing in recipe.get("recipeIngredient") or []:
-        text = _ingredient_text(ing).strip()
-        toks = _tokens(text)
-        if not toks:
-            continue
-        hit = next((s for s in inv if toks & s["tokens"]), None)
-        if not hit or hit["product_id"] in seen:
+    for hit in hits:
+        # Two ingredients met by one product use it once.
+        if hit["product_id"] in seen:
             continue
         seen.add(hit["product_id"])
+        # One row per place a product is kept; the consume is product-wide,
+        # so cap it at the product's total.
+        amount = hit.get("product_amount", hit["amount"])
         try:
             # One unit per matched product, capped at what's actually in stock.
-            await grocy.consume_stock(hit["product_id"], min(1.0, hit["amount"]))
+            await grocy.consume_stock(hit["product_id"], min(1.0, amount))
             consumed.append(hit["name"])
         except Exception:
             failed.append(hit["name"])
@@ -2250,6 +2302,9 @@ async def add_shopping_item(payload: ShoppingItemPayload):
     if not payload.note.strip():
         raise HTTPException(400, "Item text is required.")
     if _shopping_grocy():
+        # Checked here, not inside the add: an id that is not a number is
+        # the caller's mistake (400), not a Grocy failure.
+        _grocy_list_id(payload.list_id)
         try:
             item = await shopping_source.grocy_add_item(
                 payload.list_id, payload.note.strip(), payload.quantity)
@@ -2257,8 +2312,10 @@ async def add_shopping_item(payload: ShoppingItemPayload):
             raise HTTPException(502, str(e))
         return {"ok": True, "id": item.get("id")}
     try:
-        item = await _client().add_shopping_item(
-            payload.list_id, payload.note.strip(), payload.quantity)
+        m = _client()
+        list_id = payload.list_id.strip() or await m.ensure_shopping_list()
+        item = await m.add_shopping_item(
+            list_id, payload.note.strip(), payload.quantity)
     except _mealie().MealieError as e:
         raise HTTPException(502, str(e))
     return {"ok": True, "id": item.get("id")}
@@ -2273,10 +2330,15 @@ async def update_shopping_item(item_id: str, item: dict = Body(...)):
     ``done``, so the page and deck JS stay byte-identical.
     """
     if _shopping_grocy():
+        grocy_id = _grocy_item_id(item_id)
+        if "checked" not in item:
+            # Nothing else on a Grocy row is editable from here, and a body
+            # without the flag must not read as "uncheck it".
+            return {"ok": True}
         try:
             await GrocyClient().toggle_shopping_item(
-                int(item_id), bool(item.get("checked")))
-        except (GrocyError, ValueError) as e:
+                grocy_id, bool(item.get("checked")))
+        except GrocyError as e:
             raise HTTPException(502, str(e))
         return {"ok": True}
     try:
@@ -2289,9 +2351,10 @@ async def update_shopping_item(item_id: str, item: dict = Body(...)):
 @router.delete("/shopping/items/{item_id}")
 async def delete_shopping_item(item_id: str):
     if _shopping_grocy():
+        grocy_id = _grocy_item_id(item_id)
         try:
-            await GrocyClient().delete_shopping_item(int(item_id))
-        except (GrocyError, ValueError) as e:
+            await GrocyClient().delete_shopping_item(grocy_id)
+        except GrocyError as e:
             raise HTTPException(502, str(e))
         return {"ok": True}
     try:
@@ -2315,10 +2378,10 @@ async def clear_done_shopping(payload: ClearDonePayload = Body(default_factory=C
     if not _shopping_grocy():
         raise HTTPException(400, "Checked items stay on a Mealie list; clear them in Mealie.")
     g = GrocyClient()
+    wanted = _grocy_list_id(payload.list_id)
     try:
-        list_id = (int(payload.list_id) if payload.list_id.strip()
-                   else await g.ensure_shopping_list())
+        list_id = wanted if wanted is not None else await g.ensure_shopping_list()
         removed = await g.clear_done_shopping_items(list_id)
-    except (GrocyError, ValueError) as e:
+    except GrocyError as e:
         raise HTTPException(502, str(e))
     return {"ok": True, "removed": removed}

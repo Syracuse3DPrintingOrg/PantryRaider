@@ -28,11 +28,20 @@ function queueSize(item) {
 }
 
 // A field edited in the review list writes straight back to its queue item.
-function setQueueField(i, field, value) {
+// `el` is the box itself, passed for Qty so a bad entry can be put back.
+function setQueueField(i, field, value, el) {
   const item = queue[i];
   if (!item) return;
-  if (field === 'quantity') item.quantity = parseFloat(value);
-  else if (field === 'best_by_date') {
+  if (field === 'quantity') {
+    // A blanked box parses to NaN, which goes to the server as null and gets
+    // the whole batch refused. Keep the amount the line had and show it again.
+    const n = parseFloat(value);
+    if (!Number.isFinite(n) || n <= 0) {
+      if (el) el.value = item.quantity;
+      return;
+    }
+    item.quantity = n;
+  } else if (field === 'best_by_date') {
     item.best_by_date = value || null;
     // A date typed here is the person's own: no estimate badge, and a later
     // storage change may extend it but never shortens it.
@@ -207,6 +216,7 @@ function applyMode(mode) {
 window.addEventListener('pr-nav-signal', function () { refreshMode(); });
 
 async function selectMode(mode) {
+  const previous = currentMode;
   applyMode(mode);   // switch instantly; the POST confirms
   try {
     const r = await fetch('pending/scanner-mode', {
@@ -217,6 +227,12 @@ async function selectMode(mode) {
     if (r.ok) {
       const state = await r.json();
       if (state.mode && state.mode !== currentMode) applyMode(state.mode);
+    } else {
+      // The server refused, so it is still in the old mode and a scan now
+      // would be handled there. Show that mode again at once, with the reason.
+      const why = await prErrText(r);
+      if (currentMode === mode) applyMode(previous);
+      showStatus(scanStatusId(), 'Could not switch mode. ' + PR.esc(why), 'warning');
     }
   } catch (e) { /* offline: the poll will reconcile */ }
 }
@@ -407,9 +423,11 @@ document.addEventListener('DOMContentLoaded', () => {
 // bursts, camera decodes). The server routes the scan by the shared mode;
 // the response's status tells us which pane's feedback to update, so a scan
 // that raced a mode change still lands its message somewhere sensible.
+// Resolves false when the scan never reached the server or it answered with an
+// error, so a typed code can be put back in its box (see scanFromBox).
 async function submitScan(code) {
   code = (code || '').trim();
-  if (!code) return;
+  if (!code) return true;
   const statusId = scanStatusId();
   const statusEl = document.getElementById(statusId);
   if (statusEl) showStatus(statusId, '<span class="spinner-border spinner-border-sm me-1"></span>Working...', 'info');
@@ -423,14 +441,15 @@ async function submitScan(code) {
     if (!r.ok) {
       const err = await r.json().catch(() => ({}));
       if (statusEl) showStatus(statusId, `Error: ${PR.esc(err.detail || r.statusText)}`, 'warning');
-      return;
+      return false;
     }
     result = await r.json();
   } catch (e) {
     if (statusEl) showStatus(statusId, 'Scan failed: ' + PR.esc(String(e)), 'danger');
-    return;
+    return false;
   }
   handleScanResult(code, result);
+  return true;
 }
 
 function handleScanResult(code, result) {
@@ -635,38 +654,31 @@ function showInventoryResult(result) {
   refreshPendingBadge();
 }
 
-function lookupBarcode() {
-  const input = document.getElementById('barcodeInput');
-  const code = input.value.trim();
-  if (!code) return;
-  input.value = '';
-  submitScan(code);
-}
-
-function consumeScan() {
-  const input = document.getElementById('consumeInput');
-  const code = input.value.trim();
-  if (!code) return;
-  input.value = '';
-  submitScan(code);
-}
-
-function shoppingScan() {
-  const input = document.getElementById('shoppingBarcodeInput');
+// Send the code typed into a scan box. The box is cleared right away so the
+// next scan starts clean, but a scan that failed puts the code back (unless
+// something new has been typed since), so it does not have to be typed again.
+// The restored code is selected: a handheld scanner types straight into the
+// box, and its next scan must replace the old code, not run on after it.
+async function scanFromBox(inputId) {
+  const input = document.getElementById(inputId);
   if (!input) return;
   const code = input.value.trim();
   if (!code) return;
   input.value = '';
-  submitScan(code);
+  const sent = await submitScan(code);
+  if (!sent && input.value === '') {
+    input.value = code;
+    if (document.activeElement === input) input.select();
+  }
 }
 
-function auditScan() {
-  const input = document.getElementById('auditInput');
-  const code = input.value.trim();
-  if (!code) return;
-  input.value = '';
-  submitScan(code);
-}
+function lookupBarcode() { return scanFromBox('barcodeInput'); }
+
+function consumeScan() { return scanFromBox('consumeInput'); }
+
+function shoppingScan() { return scanFromBox('shoppingBarcodeInput'); }
+
+function auditScan() { return scanFromBox('auditInput'); }
 
 // ------------------------------------------------------- shopping by name --
 // As you type, offer matching item names in a datalist: your Grocy product
@@ -975,7 +987,7 @@ function renderQueue() {
           </div>
           <div class="col-6 col-md-1">
             <input class="form-control form-control-sm" type="number" value="${item.quantity}"
-                   data-on-change="setQueueField(${i}, 'quantity', this.value)" placeholder="Qty" min="0.01" step="0.01">
+                   data-on-change="setQueueField(${i}, 'quantity', this.value, this)" placeholder="Qty" min="0.01" step="0.01">
           </div>
           <div class="col-6 col-md-1">
             <input class="form-control form-control-sm" value="${PR.esc(item.unit||'item')}"
@@ -1013,8 +1025,15 @@ function renderQueue() {
   `).join('');
 }
 
+// True while an import is on its way, so a double tap cannot post the same
+// queue twice and stock everything twice.
+let _importing = false;
+
 async function importAll() {
-  if (queue.length === 0) return;
+  if (queue.length === 0 || _importing) return;
+  _importing = true;
+  const btn = document.getElementById('btn-import-all');
+  if (btn) btn.disabled = true;
   showStatus('import-status', '<span class="spinner-border spinner-border-sm me-1"></span>Importing...', 'info');
   try {
     const r = await fetch('inventory/import', {
@@ -1022,6 +1041,8 @@ async function importAll() {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ items: queue }),
     });
+    // An error reply has no results to count: show the server's reason.
+    if (!r.ok) throw new Error(await prErrText(r));
     const result = await r.json();
     const ok = result.results.filter(r => r.status === 'ok').length;
     const err = result.results.filter(r => r.status === 'error').length;
@@ -1051,6 +1072,9 @@ async function importAll() {
     offerBatchLabels(printedIds);
   } catch(e) {
     showStatus('import-status', 'Could not add those items. ' + PR.esc(prReason(e)), 'danger');
+  } finally {
+    _importing = false;
+    if (btn) btn.disabled = false;
   }
 }
 

@@ -368,6 +368,16 @@ async function saveEdit() {
   // the list reloads after this one, so only this row's target is let go.
   const target = editTarget;
   if (target == null) return;
+  // The server reads an empty best-by date as "leave it alone", so a date
+  // that was cleared would stay while the page said it was saved. Say so,
+  // show the date the item still has, and save nothing until Save is
+  // pressed again.
+  const dateInput = document.getElementById('editBestBy');
+  if (dateInput.value === '' && target.shownBestBy !== '') {
+    dateInput.value = target.shownBestBy;
+    showToast('A best-by date cannot be removed here, only changed. Nothing was saved.', true);
+    return;
+  }
   const btn = document.getElementById('editSaveBtn');
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving…';
@@ -398,6 +408,9 @@ async function saveEdit() {
     body.from_best_before_date = target.fromBestBy;
   }
 
+  // Set once the new amount is in, so a failure after it still refreshes the
+  // list: the row would otherwise keep the old amount and send it later.
+  let amountWritten = false;
   try {
     if (amountChanged) {
       const a = await fetch(`inventory/amount/${target.productId}`, {
@@ -419,6 +432,7 @@ async function saveEdit() {
       // Done, so trying Save again after a failed edit below leaves it be.
       target.shownAmount = typed;
       target.rowAmount = newAmount;
+      amountWritten = true;
     }
     // Set to 0, the row is gone, so there is nothing left to edit.
     if (!(amountChanged && newAmount === 0)) {
@@ -440,6 +454,8 @@ async function saveEdit() {
     if (e.stale || rowIsStale(e, target.fromBestBy)) {
       bootstrap.Modal.getInstance(document.getElementById('editModal')).hide();
       if (editTarget === target) editTarget = null;
+      await loadDashboard();
+    } else if (amountWritten) {
       await loadDashboard();
     }
   } finally {

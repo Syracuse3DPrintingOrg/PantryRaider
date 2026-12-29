@@ -341,7 +341,11 @@ def client(monkeypatch, tmp_path):
     async def _stock(self):
         return list(_STOCK)
 
+    async def _no_barcode(self, barcode):
+        return None  # Grocy knows no barcode unless a test registers one
+
     monkeypatch.setattr(GrocyClient, "get_full_stock", _stock)
+    monkeypatch.setattr(GrocyClient, "find_barcode", _no_barcode)
 
     from fastapi.testclient import TestClient
     from app.main import app
@@ -683,3 +687,203 @@ def test_correction_spanning_places_is_product_wide_and_checked():
          "product_id": 7, "location_ids": [3, 4], "seen": True, "scanned_count": 6},
     ])
     assert (c["location_id"], c["new_amount"], c["expected_amount"]) == (None, 6.0, 7.0)
+
+
+# A barcode Grocy knows counts as that product ------------------------------
+
+
+def _grocy_barcodes(monkeypatch, table):
+    """Register barcodes in the fake Grocy: code -> find_barcode's answer.
+    A value that is an exception is raised, as an unreachable Grocy would."""
+    from app.services.grocy import GrocyClient
+
+    async def _find(self, barcode):
+        hit = table.get(barcode)
+        if isinstance(hit, Exception):
+            raise hit
+        return dict(hit) if hit else None
+
+    monkeypatch.setattr(GrocyClient, "find_barcode", _find)
+
+
+def _outside_lookup(monkeypatch, name=None):
+    """The Open Food Facts side of both scan routes: answers ``name``, or
+    fails the test when it must not be asked at all."""
+    from app.routers import audit as audit_router
+    from app.routers import pending as pending_router
+
+    async def _lookup(barcode, db):
+        if name is None:
+            raise AssertionError("Grocy knew this barcode; nothing else is asked")
+        from app.models.food import FoodItem
+        return FoodItem(name=name)
+
+    monkeypatch.setattr(audit_router, "lookup_barcode", _lookup)
+    monkeypatch.setattr(pending_router, "lookup_barcode", _lookup)
+
+
+def _scan(client, route, barcode):
+    if route == "pending":
+        scanner_mode.set_mode("audit")
+        return client.post("/pending/scan", json={"barcode": barcode})
+    return client.post("/audit/scan", json={"barcode": barcode})
+
+
+@pytest.mark.parametrize("route", ["audit", "pending"])
+def test_a_barcode_grocy_knows_counts_as_the_grocy_product(client, monkeypatch, route):
+    # Open Food Facts would call it something the expected list does not
+    # hold, which used to leave Milk "not seen" and add an "unexpected" row.
+    _grocy_barcodes(monkeypatch, {"111": {"product_id": 1, "name": "Milk",
+                                          "amount": 1.0, "factor": 1.0}})
+    _outside_lookup(monkeypatch, None)
+    client.post("/audit/start", json={"location": "Fridge"})
+    r = _scan(client, route, "111")
+    assert r.status_code == 200 and r.json()["status"] == "matched", r.text
+    s = client.get("/audit/status").json()
+    assert s["missing"] == ["Eggs"] and s["unexpected"] == []
+
+
+@pytest.mark.parametrize("route", ["audit", "pending"])
+def test_a_product_renamed_during_the_audit_still_lands_on_its_row(client, monkeypatch, route):
+    _grocy_barcodes(monkeypatch, {"111": {"product_id": 1, "name": "Whole Milk 1 gal",
+                                          "amount": 1.0, "factor": 1.0}})
+    _outside_lookup(monkeypatch, None)
+    client.post("/audit/start", json={"location": "Fridge"})
+    body = _scan(client, route, "111").json()
+    assert body["status"] == "matched" and body["name"] == "Milk"
+    s = client.get("/audit/status").json()
+    assert s["missing"] == ["Eggs"] and s["unexpected"] == []
+
+
+@pytest.mark.parametrize("route", ["audit", "pending"])
+@pytest.mark.parametrize("grocy_says", [None, RuntimeError("Grocy is down")])
+def test_a_barcode_grocy_does_not_know_falls_back_to_the_lookup(
+        client, monkeypatch, route, grocy_says):
+    _grocy_barcodes(monkeypatch, {"111": grocy_says})
+    _outside_lookup(monkeypatch, "Eggs")
+    client.post("/audit/start", json={"location": "Fridge"})
+    assert _scan(client, route, "111").json()["status"] == "matched"
+    assert client.get("/audit/status").json()["missing"] == ["Milk"]
+
+
+@pytest.mark.parametrize("route", ["audit", "pending"])
+@pytest.mark.parametrize("amount, factor", [(12.0, 1.0), (1.0, 12.0)])
+def test_a_pack_barcode_counts_what_the_pack_holds(client, monkeypatch, route,
+                                                    amount, factor):
+    # A dozen-egg barcode: Grocy holds 12, one scan counts 12, nothing to fix.
+    _grocy_barcodes(monkeypatch, {"777": {"product_id": 2, "name": "Eggs",
+                                          "amount": amount, "factor": factor}})
+    _outside_lookup(monkeypatch, None)
+    calls = _fake_inventory(monkeypatch)
+    client.post("/audit/start", json={"location": "Fridge"})
+    assert _scan(client, route, "777").json()["count"] == 12
+    eggs = next(e for e in client.get("/audit/status").json()["expected"]
+                if e["name"] == "Eggs")
+    assert eggs["scanned_count"] == 12
+    assert client.post("/audit/apply").json()["summary"] == "Nothing to correct."
+    assert calls == []
+    # A second carton is a real difference: 24 counted against 12 held.
+    _scan(client, route, "777")
+    assert client.post("/audit/apply").json()["summary"] == "1 corrected"
+    assert calls == [(2, 24.0)]
+
+
+def test_a_scan_without_a_barcode_amount_still_counts_one():
+    audit.start("Fridge", [{"name": "Milk", "amount": 2, "product_id": 1}])
+    assert audit.record_scan("Milk", "111")["count"] == 1
+    assert audit.record_scan("Milk", "111", 1, None)["count"] == 2
+    assert audit.record_scan("Milk", "111", 1, 0)["count"] == 3
+    assert audit.record_scan("Milk", "111", 1, 6.0)["count"] == 9
+    assert audit.status()["expected"][0]["scanned_count"] == 9
+
+
+# Races ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("route", ["audit", "pending"])
+def test_a_stop_before_the_scan_is_counted_is_answered_not_a_500(client, monkeypatch, route):
+    real_record = audit.record_scan
+
+    def _stopped_first(*args, **kwargs):
+        audit.stop()  # the audit ends after the route saw it open
+        return real_record(*args, **kwargs)
+
+    _outside_lookup(monkeypatch, "Milk")
+    client.post("/audit/start", json={"location": "Fridge"})
+    monkeypatch.setattr(audit, "record_scan", _stopped_first)
+    r = _scan(client, route, "111")
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "no_session"
+    assert r.json()["error"]
+
+
+def _slow_stock(monkeypatch, starts):
+    """A stock read that gives way to other requests, and a count of how
+    many sessions were started."""
+    import asyncio
+    from app.services.grocy import GrocyClient
+
+    async def _stock(self):
+        await asyncio.sleep(0.05)
+        return list(_STOCK)
+
+    real_start = audit.start
+
+    def _start(location, expected=None):
+        starts.append(location)
+        return real_start(location, expected)
+
+    monkeypatch.setattr(GrocyClient, "get_full_stock", _stock)
+    monkeypatch.setattr(audit, "start", _start)
+
+
+def test_two_scans_arriving_together_open_one_session(monkeypatch):
+    import asyncio
+    from app.routers import pending as pending_router
+    starts: list = []
+    _slow_stock(monkeypatch, starts)
+
+    async def _both():
+        return await asyncio.gather(
+            pending_router._audit_scan("audit", "1", "Milk", None, None),
+            pending_router._audit_scan("audit", "2", "Eggs", None, None))
+
+    asyncio.run(_both())
+    assert starts == ["All areas"]
+    # Neither scan was wiped by a second start.
+    assert audit.status()["counts"]["seen"] == 2
+
+
+def test_a_scan_during_a_start_from_the_page_joins_that_session(monkeypatch):
+    import asyncio
+    from app.routers import audit as audit_router
+    from app.routers import pending as pending_router
+    starts: list = []
+    _slow_stock(monkeypatch, starts)
+
+    async def _both():
+        started = asyncio.ensure_future(audit_router.audit_start(
+            audit_router.StartRequest(location="Fridge"), None))
+        await asyncio.sleep(0)  # the start is reading the stock now
+        scanned = await pending_router._audit_scan("audit", "1", "Milk", None, None)
+        await started
+        return scanned
+
+    scanned = asyncio.run(_both())
+    assert starts == ["Fridge"]
+    assert scanned["status"] == "matched" and scanned["location"] == "Fridge"
+    assert audit.status()["counts"]["seen"] == 1
+
+
+def test_status_waits_for_a_scan_being_recorded():
+    import threading
+    from app.services.state_lock import state_write_lock
+    audit.start("Fridge", [{"name": "Milk", "amount": 2}])
+    out: list = []
+    reader = threading.Thread(target=lambda: out.append(audit.status()))
+    with state_write_lock(audit._state_file()):
+        reader.start()
+        reader.join(0.2)
+        assert reader.is_alive() and not out  # held off while a write is on
+    reader.join(5)
+    assert out and out[0]["active"] is True

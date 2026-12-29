@@ -187,6 +187,17 @@ function ingredientListHtml(ingredients, sections) {
 
 let mealiePreview = null;   // {slug} of the saved recipe in the modal
 
+// Print is one shared button in the preview popup. Every opener puts it back
+// to its ready state, or the "Sent to printer" from the last recipe would
+// leave it dead for this one. Absent when printing is turned off.
+function resetPrintButton() {
+  const btn = document.getElementById('pv-print');
+  if (!btn) return;
+  btn.disabled = false;
+  btn.className = 'btn btn-outline-secondary';
+  btn.innerHTML = '<i class="bi bi-printer me-1"></i>Print';
+}
+
 async function openMealiePreview(slug, name) {
   mealiePreview = {slug};
   const show = (id, on) => document.getElementById(id).classList.toggle('d-none', !on);
@@ -212,6 +223,7 @@ async function openMealiePreview(slug, name) {
   cookBtn.disabled = true;
   cookBtn.innerHTML = '<i class="bi bi-fire me-1"></i>Cook';
   cookBtn.onclick = () => cookFromMealiePreview(cookBtn);
+  resetPrintButton();
   new bootstrap.Modal(document.getElementById('previewModal')).show();
   try {
     const params = new URLSearchParams({slug});
@@ -329,6 +341,7 @@ async function openPreview(externalId, source) {
   cookBtn.disabled = true;
   cookBtn.innerHTML = '<i class="bi bi-fire me-1"></i>Cook';
   cookBtn.onclick = () => cookFromPreview(cookBtn);
+  resetPrintButton();
   new bootstrap.Modal(document.getElementById('previewModal')).show();
   try {
     const params = new URLSearchParams({external_id: externalId, source});
@@ -964,6 +977,7 @@ async function generateFromSearch() {
   // LLM-generated previews have no external_id/slug to cook from; hide Cook.
   document.getElementById('pv-cook').classList.add('d-none');
   show('pv-loading'); hide('pv-body'); hide('pv-error');
+  resetPrintButton();
   new bootstrap.Modal(document.getElementById('previewModal')).show();
   btn.disabled = false;
   btn.innerHTML = orig;

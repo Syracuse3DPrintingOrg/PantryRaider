@@ -684,6 +684,37 @@ def _candidates(by_head: dict, ing_keys: list) -> list:
     return [entry for _pos, entry in merged]
 
 
+def matching_stock_rows(ingredients: list[dict], stock: list[dict]) -> list[dict]:
+    """The stock row each ingredient is met by, in the recipe's order.
+
+    The same test the suggestion ranker and the shopping split use (_owns over
+    the rows sharing a head word, first in stock order), so what a cook uses
+    up is what the Cook page counted as matched. An ingredient with no row
+    that names the same food gives nothing: one shared word is never enough.
+    Water and other freebies are skipped. A row can come back more than once
+    when two ingredients name the same food; the caller decides what a repeat
+    means. By name only, amounts are not compared. Pure.
+    """
+    inv = []
+    for s in stock or []:
+        key = _food_key(s.get("name") or "")
+        if key:
+            inv.append((key, s))
+    by_head = _index_by_head(inv, lambda pair: pair[0])
+    rows: list[dict] = []
+    for ing in ingredients or []:
+        text = _ingredient_text(ing).strip()
+        ing_toks = _tokens(text)
+        if not text or not ing_toks or ing_toks <= _FREEBIE_TOKENS:
+            continue
+        ing_keys = _ingredient_keys(text)
+        hit = next((item for inv_key, item in _candidates(by_head, ing_keys)
+                    if _owns(ing_keys, inv_key)), None)
+        if hit is not None:
+            rows.append(hit)
+    return rows
+
+
 def _is_perishable(stock_item: dict) -> bool:
     """Refrigerated items and anything expiring within the configured window."""
     if stock_item.get("storage_bucket") == "refrigerated":

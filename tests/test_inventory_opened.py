@@ -78,11 +78,11 @@ def test_open_endpoint_marks_one_unit_opened(client):
 
 def test_open_endpoint_surfaces_grocy_errors(client):
     async def fake_open(self, product_id, amount=1.0):
-        raise GrocyError("Grocy 400 on /stock/products/42/open: no stock")
+        raise GrocyError("Grocy 400 on /stock/products/42/open: no stock", kind="http")
 
     with patch.object(GrocyClient, "open_stock", fake_open):
         r = client.post("/inventory/open/42")
-    assert r.status_code == 500
+    assert r.status_code == 400
     assert "no stock" in r.json()["detail"]
 
 
