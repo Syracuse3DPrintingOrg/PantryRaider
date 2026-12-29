@@ -10,6 +10,7 @@
   var applyCard = document.getElementById("applyCard");
   var applyBtn = document.getElementById("applyBtn");
   var applyResult = document.getElementById("applyResult");
+  var startResult = document.getElementById("startResult");
   var pollTimer = null;
   var discrepant = 0;        // counted items whose amount differs from Grocy
   var applyDone = false;     // keep the result visible after a run
@@ -49,17 +50,32 @@
   startBtn.addEventListener("click", async function () {
     if (!sel.value) { return; }
     startBtn.disabled = true;
+    startResult.classList.add("d-none");
     try {
-      await fetch("../audit/start", {
+      // fetch() only rejects on a network failure, so an error status (Grocy
+      // unreachable, say) has to be checked here or the page would show an
+      // audit as running when none was started.
+      var r = await fetch("../audit/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ location: sel.value })
       });
+      if (!r.ok) {
+        var data = await r.json().catch(function () { return {}; });
+        showStartError(data.detail || "The audit could not be started.");
+        return;
+      }
       enterActive();
     } catch (e) {
-      startBtn.disabled = false;
+      showStartError("The audit could not be started: " + String(e.message || e));
     }
   });
+
+  function showStartError(text) {
+    startResult.innerHTML = '<div class="alert alert-danger py-2 mb-0">' + PR.esc(text) + "</div>";
+    startResult.classList.remove("d-none");
+    startBtn.disabled = false;
+  }
 
   stopBtn.addEventListener("click", async function () {
     try { await fetch("../audit/stop", { method: "POST" }); } catch (e) {}
